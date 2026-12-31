@@ -3,7 +3,7 @@
 [English (default)](README.md) | **简体中文**
 
 **作者：FuXiang　二改ExtremeGT**
-版本：v1.5.1　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172
+版本：v1.6.0　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172（新增UI已通过离线运行时测试；手机实屏待ADB连接后验证）
 
 开源仓库：<https://github.com/GanFanXiang/vivo_v2337_chargeboost>　·　许可证：[GPL-3.0-only](LICENSE)
 
@@ -53,6 +53,8 @@
 * **时间加权平均输入功率**（USB 口）与平均电池侧功率。
 * **峰值输入功率**与电池侧峰值，并记录峰值出现时刻、当时电量和电池温度。
 * 电池侧充入能量（Wh）、输入侧能量（Wh）、估算净充入电量（mAh）、开始→结束/当前的电量变化。
+* **满充容量（v1.6.0）：** 实时读取电量计 `battery/charge_full`，按原 battctl 估算同样的规则（原始值 ≤3,000,000µAh 按单芯×2 折算）换算成全机等效mAh；副标题显示 `charge_full_design` 全机设计容量mAh与占比。保存的设备快照例子：原始2,102,000→**4204 mAh**，设计4,508,000→**4508 mAh**，**93%**。这是电量计学习值（不是本次充入量）；判断 battctl 解容是否生效，应在相近温度下经历完整/部分学习循环后再比较，读数可能合理波动。
+* **电池侧能量占比（v1.6.0）：** 本次会话电池侧能量 ÷ USB输入能量，副标题给出两者Wh。输入还给系统供电，因此这是电池侧能量占比，不是严格库仑效率。
 * 会话在“真实充电器（非 SDP）在线且 Charging，或旁路充电生效”时开始，电脑 SDP 调试连接不计入；同一充电器的状态短暂抖动（例如原厂 50% 内阻脉冲停充）≤5 秒不会切断会话，真正拔线则立即结束。统计数据持久化，守护重启不丢。功率在每个充电控制循环采样一次（实测约 1–2 秒；按实际经过时间间隔加权），平均按全程时间加权；能量与净充入电量由实时读数积分估算，不是库仑计校准值。旁路时电池侧可能接近 0，而输入侧仍统计给系统供电的功率。
 
 ### 手动档位 + 自定义
@@ -203,7 +205,7 @@ sh /data/adb/modules/vivo_v2337_chargeboost/bin/battctlctl.sh unload
 
 ## 安装 / 更新
 
-1. KernelSU Manager → 模块 → 从存储安装最新版 ZIP（v1.5.1 为 `vivo_v2337_chargeboost-151-v1.5.1.zip`）。若安装过旧独立 `battctl` 模块，请先移除/停用，再刷入这个合并版。
+1. KernelSU Manager → 模块 → 从存储安装最新版 ZIP（v1.6.0 为 `vivo_v2337_chargeboost-160-v1.6.0.zip`）。若安装过旧独立 `battctl` 模块，请先移除/停用，再刷入这个合并版。
 2. **越狱 / late-load 模式只能用软重启**（硬重启会掉 root，需要重新越狱）：更新后执行软重启；若软重启后守护进程未起来，可在 root shell 执行 `sh /data/adb/modules/vivo_v2337_chargeboost/service.sh`，或者用越狱工具重新加载 KernelSU。晚加载完成并挂载模块后 `service.sh` 会自动启动充电守护进程与性能去温控守护进程（无需手动再点）。普通常驻 root 的手机会在开机 `late_start` 自动启动。
 3. 性能去温控刷入重启后自动生效，无开关；用原装充电器充电时打开模块 WebUI 调节充电档位。日志：`/data/adb/modules/vivo_v2337_chargeboost/chargeboost.log` 与 `perfboost.log`。
 
@@ -255,6 +257,7 @@ sh /data/adb/modules/vivo_v2337_chargeboost/bin/battctlctl.sh off
 
 > 从 v1.3.2 起，每个版本的更新日志同时提供简体中文与 English。
 
+* v1.6.0：「本次充电」统计卡新增实时**满充容量**（`battery/charge_full` 折算全机等效mAh + `charge_full_design` 设计容量mAh与占比；ctl status保留原始µAh）和**电池侧能量占比**（电池侧/输入，附两者Wh）。新增口径说明：满充容量为电量计学习值，能量占比不是严格库仑效率。离线脚本/JS检查与WebUI运行时测试通过；因ADB离线，手机实屏尚未验证。 / Added live **full-charge capacity** and **battery-side energy ratio** to the “This charge” card with explicit gauge/estimate notes; offline checks and WebUI runtime tests pass, phone display pending ADB.
 * v1.5.1：更正 battctl 原项目作者署名为 Desperado，运行逻辑无变化。 / Corrected battctl original author attribution to Desperado. No runtime behavior change.
 * v1.5.0：合并 battctl：45个原始内存电池电压内核对象+源码、统一WebUI卡片（顶部CV/FFC、底部关机/term、循环/温度估算）、原子状态+互斥锁+insmod/rmmod校验的root后端、纯事件日志；默认关闭，卸载执行rmmod还原。对 `android_lkm_module_guard` 系统提供显式 marker opt-in，用内置309字节 AArch32 compat `delete_module` helper 仅临时卸载该 guard（不改内核内存，默认不启用；不创建 marker 不绕过）。真机已验证：compat卸载guard后root正常；battctl默认档加载/卸载成功；用户原设置 d/200 成功应用，sysfs关机阈值3100→2900mV，卸载恢复。安全修复：配置不再当shell执行、缺失/不可读/损坏 fail-safe ENABLE=0；手动高电量90%起≤2500mA；空rtype拒绝；负温度解析；force_active/force_val被清自动REARM；perf写失败日志（10分钟节流）；PID cmdline校验；完整卸载清理；V2337A机型护栏；WebUI轮询2s→4s。 / Merged battctl with 45 original memory-only battery-voltage kernel objects + source, unified WebUI card, locked atomic root backend, event-only log, disabled by default, rmmod restore on uninstall. For systems with `android_lkm_module_guard`, an explicit opt-in marker enables a bundled 309-byte AArch32 compat `delete_module` helper to temporarily unload ONLY that guard (no kernel-memory patch, not enabled by default; no marker = no bypass). Real-device verified: guard unload with root intact, battctl default load/unload, user's saved d/200 applied and sysfs shutdown voltage 3100→2900mV, restored on unload. Safety fixes as listed: safe config parse/fail-safe, manual SOC cap, empty rtype, signed temp, REARM, perf write warnings, PID validation, full uninstall cleanup, model guard, WebUI poll 2s→4s.
 * v1.4.2：省电重构。未插真实充电器/PC SDP 时充电守护挂起完整循环，仅每4秒用内置读监听，真实充电器≤4秒恢复；性能去温控在“息屏且未充电”时完全暂停清理（只留背光/充电状态监听），亮屏立即恢复；亮屏空闲1秒巡护、实际校正后约100轮0.2秒快速模式、息屏充电3秒；每轮仅查CPU/GPU热点节点，全量每5轮；两守护用FIFO内建 `read -t` 定时等待，无 sleep fork；日志保持事件触发。真机充电回归73秒/均19.33W/峰22.82W，待机CPU息屏≈0.25%、亮屏≈0.35%单核。 / Power-saving rework: charger-gated charge daemon, screen-off non-charging performance enforcement pause, adaptive patrol and forkless FIFO timed waits; verified real session and measured ~0.25% one-core screen-off / ~0.35% awake idle.

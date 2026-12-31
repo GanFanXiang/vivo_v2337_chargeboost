@@ -3,6 +3,11 @@
 > **规范 / Policy：** 从 v1.3.2 起，每个版本的更新日志同时提供简体中文和 English。  
 > Every release entry from v1.3.2 onward is provided in both Simplified Chinese and English.
 
+## v1.6.0
+
+- 「本次充电」统计卡新增实时**满充容量**：读取电量计 `battery/charge_full` 与 `charge_full_design`，沿用原 battctl 估算的单芯×2/整包µAh判断规则折算全机等效mAh，显示设计容量与占比；ctl status 保留原始µAh。新增**电池侧能量占比**（电池侧能量/输入能量，附两者Wh）。提示：满充容量是电量计学习值，不是本次充入量；能量占比包含系统耗电，不是严格库仑效率。离线WebUI运行时测试46/46、shell/JS语法检查通过；ADB离线，手机实屏待验证。
+- Added live **full-charge capacity** to the “This charge” statistics card: reads fuel-gauge `battery/charge_full` and `charge_full_design`, normalizes equivalent whole-device mAh with the original battctl per-cell×2 / whole-pack heuristic, shows design capacity and percentage; ctl status retains raw µAh. Added **battery-side energy ratio** (battery-side energy / input energy with both Wh). Notes clarify gauge capacity is learned and the ratio is not strict Coulombic efficiency. Offline WebUI runtime tests 46/46 and shell/JS syntax checks passed; phone display pending ADB.
+
 ## v1.5.1
 
 - 更正 battctl 原项目署名：原作者为 Desperado。无运行逻辑变更。

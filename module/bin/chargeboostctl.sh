@@ -187,6 +187,30 @@ cmd_status() {
   cycle_count=$(cat "$BY/cycle_count" 2>/dev/null | tr -d '\r\n')
   battery_soh=$(cat "$BY/soh" 2>/dev/null | tr -d '\r\n')
   battery_health=$(cat "$BY/health" 2>/dev/null | tr -d '\r\n')
+  # Fuel-gauge full-charge capacity. On this V2337A battery/charge_full is
+  # reported per cell in uAh (e.g. 2102000 -> 2102mAh/cell x2 = 4204mAh eq),
+  # while firmware values above 3,000,000 are already whole-pack uAh. This is
+  # the same normalization the original battctl UI uses for its estimate.
+  charge_full_uah=$(cat "$BY/charge_full" 2>/dev/null | tr -d '\r\n')
+  charge_full_design_uah=$(cat "$BY/charge_full_design" 2>/dev/null | tr -d '\r\n')
+  is_uint "$charge_full_uah" || charge_full_uah=0
+  is_uint "$charge_full_design_uah" || charge_full_design_uah=0
+  battery_full_capacity_mah=0
+  if [ "$charge_full_uah" -gt 0 ]; then
+    if [ "$charge_full_uah" -le 3000000 ]; then
+      battery_full_capacity_mah=$((charge_full_uah * 2 / 1000))
+    else
+      battery_full_capacity_mah=$((charge_full_uah / 1000))
+    fi
+  fi
+  battery_design_capacity_mah=0
+  if [ "$charge_full_design_uah" -gt 0 ]; then
+    if [ "$charge_full_design_uah" -le 3000000 ]; then
+      battery_design_capacity_mah=$((charge_full_design_uah * 2 / 1000))
+    else
+      battery_design_capacity_mah=$((charge_full_design_uah / 1000))
+    fi
+  fi
 
   emit version "$VERSION"
   emit author "$AUTHOR"
@@ -224,6 +248,10 @@ cmd_status() {
   emit cycle_count "$cycle_count"
   emit battery_soh "$battery_soh"
   emit battery_health "$battery_health"
+  emit battery_charge_full_uah "$charge_full_uah"
+  emit battery_charge_full_design_uah "$charge_full_design_uah"
+  emit battery_full_capacity_mah "$battery_full_capacity_mah"
+  emit battery_design_capacity_mah "$battery_design_capacity_mah"
   emit force_active "$force_active"
   emit force_val "$force_val"
   emit effective "$effective"

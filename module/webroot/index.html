@@ -241,7 +241,7 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
 #toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translate(-50%,20px);max-width:calc(100vw - 44px);background:var(--toast-bg);color:var(--toast-text);padding:10px 16px;border-radius:13px;font-size:13px;font-weight:600;opacity:0;pointer-events:none;transition:.22s;z-index:99;text-align:center;box-shadow:0 12px 36px rgba(0,0,0,.28)}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #toast.bad{background:var(--toast-bad-bg);color:var(--toast-bad-text)}
-/* v1.5.1 merged battctl (memory-only battery voltage profile) */
+/* v1.6.0 merged battctl (memory-only battery voltage profile) */
 .bt-warning{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--danger-soft);border:1px solid var(--danger-line);color:var(--text);font-size:12px;line-height:1.65}
 .bt-warning b{color:var(--danger)}
 .bt-card .bt-desc{font-size:11px;color:var(--dim);line-height:1.65;margin-top:9px}
@@ -305,7 +305,7 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
       <button class="icon-btn" id="refreshBtn" aria-label="刷新" title="刷新状态">⟳</button>
     </div>
   </header>
-  <div class="credit"><span class="ver" id="verBadge">v1.5.1</span><span>作者 <b>FuXiang</b> · 二改ExtremeGT · battctl <b>Desperado</b></span></div>
+  <div class="credit"><span class="ver" id="verBadge">v1.6.0</span><span>作者 <b>FuXiang</b> · 二改ExtremeGT · battctl <b>Desperado</b></span></div>
   <div class="banner error" id="bridgeBanner" hidden></div>
 
   <section class="card hero">
@@ -338,6 +338,8 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
       <div class="stat"><div class="k">平均输入功率</div><div class="v" id="sessionAvg">--</div><div class="s" id="sessionAvgSub">电池侧 --</div></div>
       <div class="stat"><div class="k">峰值输入功率</div><div class="v" id="sessionPeak">--</div><div class="s" id="sessionPeakSub">电池侧峰值 --</div></div>
       <div class="stat"><div class="k">电池侧充入能量</div><div class="v" id="sessionEnergy">--</div><div class="s" id="sessionEnergySub">净充入约 --</div></div>
+      <div class="stat"><div class="k">满充容量</div><div class="v" id="batteryFullCap">--</div><div class="s" id="batteryFullCapSub">电量计学习中</div></div>
+      <div class="stat"><div class="k">电池侧能量占比</div><div class="v" id="sessionEnergyRatio">--</div><div class="s" id="sessionEnergyRatioSub">电池 / 输入</div></div>
       <div class="stat"><div class="k">电量变化</div><div class="v" id="sessionSoc">--</div><div class="s" id="sessionSocSub">--</div></div>
       <div class="stat"><div class="k">峰值出现时刻</div><div class="v" id="sessionPeakAt">--</div><div class="s" id="sessionPeakAtSub">--</div></div>
     </div>
@@ -844,7 +846,7 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
     var pinW = num(s.usb_voltage_uv,0) * num(s.usb_current_ua,0) / 1e12;
     var pbatW = Math.max(0, -(num(s.battery_current_ua,0) * num(s.battery_voltage_uv,0)) / 1e12);
 
-    $('verBadge').textContent = 'v' + (s.version || '1.5.1');
+    $('verBadge').textContent = 'v' + (s.version || '1.6.0');
     $('pin').textContent = fmtW(pinW);
     $('pbat').textContent = fmtW(pbatW);
     $('bus').textContent = (num(s.usb_voltage_uv,0)/1e6).toFixed(2) + ' V × ' + (num(s.usb_current_ua,0)/1e6).toFixed(2) + ' A';
@@ -855,6 +857,7 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
     $('boardVal').textContent = (num(s.board_temp_tenth,0)/10).toFixed(1) + '°C';
     renderBatterySafety(s);
     renderSession(s);
+    renderBatteryCapacity(s);
 
     var eff = s.effective || '';
     var m = /v=(\d+)/.exec(eff);
@@ -974,9 +977,9 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
 
     if (!known) {
       $('sessionMeta').textContent = '等待充电器接入…';
-      ['sessionDuration','sessionSamples','sessionAvg','sessionAvgSub','sessionPeak','sessionPeakSub','sessionEnergy','sessionEnergySub','sessionSoc','sessionSocSub','sessionPeakAt','sessionPeakAtSub']
+      ['sessionDuration','sessionSamples','sessionAvg','sessionAvgSub','sessionPeak','sessionPeakSub','sessionEnergy','sessionEnergySub','sessionEnergyRatio','sessionEnergyRatioSub','sessionSoc','sessionSocSub','sessionPeakAt','sessionPeakAtSub']
         .forEach(function(id){ $(id).textContent = '--'; });
-      $('sessionHint').textContent = '插入充电器开始充电后自动统计；电脑 SDP 调试连接不计入。';
+      $('sessionHint').textContent = '插入充电器开始充电后自动统计；电脑 SDP 调试连接不计入。满充容量取电量计实时读数，解容是否生效请在同一温度/充满后对比。';
       return;
     }
 
@@ -995,6 +998,14 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
 
     $('sessionEnergy').textContent = (num(s.session_bat_energy_mwh, 0) / 1000).toFixed(2) + ' Wh';
     $('sessionEnergySub').textContent = '净充入约 ' + num(s.session_charge_mah, 0) + ' mAh';
+    var usbE = num(s.session_usb_energy_mwh, 0), batE = num(s.session_bat_energy_mwh, 0);
+    if (usbE > 0 && batE > 0) {
+      $('sessionEnergyRatio').textContent = (batE / usbE * 100).toFixed(1) + '%';
+      $('sessionEnergyRatioSub').textContent = (batE / 1000).toFixed(2) + ' / ' + (usbE / 1000).toFixed(2) + ' Wh';
+    } else {
+      $('sessionEnergyRatio').textContent = '--';
+      $('sessionEnergyRatioSub').textContent = '暂无能量数据';
+    }
 
     var socStart = num(s.session_soc_start, 0), socEnd = num(s.session_soc_end, 0);
     $('sessionSoc').textContent = socStart + '% → ' + socEnd + '%';
@@ -1004,7 +1015,23 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
     $('sessionPeakAt').textContent = fmtClock(s.session_peak_ts);
     $('sessionPeakAtSub').textContent = '电量 ' + num(s.session_peak_soc, 0) + '% · 电池 ' + (num(s.session_peak_btemp_tenth, 0) / 10).toFixed(1) + '°C';
     $('sessionHint').textContent = '输入侧能量 ' + (num(s.session_usb_energy_mwh, 0) / 1000).toFixed(2) + ' Wh · 电池侧 ' +
-      (num(s.session_bat_energy_mwh, 0) / 1000).toFixed(2) + ' Wh。平均功率按充电全程时间加权；能量与净充入量由实时读数积分估算，不是库仑计校准值。';
+      (num(s.session_bat_energy_mwh, 0) / 1000).toFixed(2) + ' Wh。平均功率按充电全程时间加权；能量与净充入量由实时读数积分估算，不是库仑计校准值。能量占比=电池侧/输入；输入还供给系统，所以不是严格库仑效率。满充容量是电量计学习值（charge_full），不是本次实际充入量。';
+  }
+
+  function renderBatteryCapacity(s){
+    var cap = num(s.battery_full_capacity_mah, 0);
+    var design = num(s.battery_design_capacity_mah, 0);
+    if (cap > 0) {
+      $('batteryFullCap').textContent = cap + ' mAh';
+      if (design > 0) {
+        $('batteryFullCapSub').textContent = '设计 ' + design + ' mAh · ' + Math.round(cap / design * 100) + '%';
+      } else {
+        $('batteryFullCapSub').textContent = '设计容量未读到';
+      }
+    } else {
+      $('batteryFullCap').textContent = '--';
+      $('batteryFullCapSub').textContent = '未读到电量计 charge_full';
+    }
   }
 
   function renderAutoCurrent(s, activeList, activeStage, mode, soc){

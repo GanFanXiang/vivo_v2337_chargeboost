@@ -187,7 +187,9 @@ The force override only exists while the module runs; the kernel debugfs state i
 
 ## Changelog
 
-* v1.3.2: Logging is now event-driven. Removed the periodic `perfboostd` heartbeat and made the `chargeboostd` heartbeat opt-in/debug-only (`HEARTBEAT_SEC=0` default). Logs record only startup/stop, config reload, state transitions, actual corrections, wall resets and errors; cooling corrections are aggregated to at most one line per ~60 seconds. Control loops stay resident as fallback; thermal/charging logic is otherwise unchanged. Log rotation now runs on log writes.
+> From v1.3.2 onward, every changelog entry is provided in both Simplified Chinese and English.
+
+* v1.3.2: Fixed known issues. / 修复已知问题。
 * v1.3.1: Documentation is now bilingual — English `README.md` is the default, Simplified Chinese lives in `README.zh-CN.md`; both have an `English (default) | 简体中文` switch. No runtime/thermal logic changes.
 * v1.3.0: Added **performance thermal bypass** (`bin/perfboostd.sh`, always on after flashing, no switch): continuously releases CPU/GPU/DDR/UFS/display-fps performance cooling states, keeps GPU `thermal_pwrlevel=0`, locks Android ThermalService status to 0, pushes vivo's dynamic `peak_profile` wall back to 0; charging and battery safety cutoffs remain. Attribution corrected: both **original Extreme GT (嘟嘟ski & SCENE)** and the vivo reference implementation `helloklf/extreme_gt_vivo` are credited.
 * v1.2.0: New clean card-style WebUI; Dark/Light themes with system-follow default, top-right cycle Auto/Light/Dark; game bypass charging tri-state (Off/On/Auto); `auto` detects system game mode and enables vivo native direct-drive; bypass releases forced high current; WebUI shows bypass/game flag/native director state; safety cutoff is adjustable and reads real-time device cycle/SOH for reference advice (device-specific, no longer hard-coded battery state).

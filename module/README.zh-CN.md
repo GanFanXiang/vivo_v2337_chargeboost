@@ -188,7 +188,9 @@ sh /data/adb/modules/vivo_v2337_chargeboost/bin/chargeboostctl.sh enable
 
 ## 更新记录
 
-* v1.3.2：日志改为事件触发。删除 `perfboostd` 的周期 heartbeat，`chargeboostd` 心跳改为可选调试项（默认 `HEARTBEAT_SEC=0` 关闭）；只在启动/停止、配置重载、状态切换、实际校正、动态墙重置和错误时写日志；冷却状态校正日志最多约每 60 秒汇总一行。控制循环仍保留作为兜底，充电/温控逻辑其他不变；日志轮转改为在日志写入时触发。
+> 从 v1.3.2 起，每个版本的更新日志同时提供简体中文与 English。
+
+* v1.3.2：修复已知问题。 / Fixed known issues.
 * v1.3.1：项目文档双语化——默认 [README.md](README.md) 为英文，简体中文为 `README.zh-CN.md`，两页顶部都提供 `English (default) | 简体中文` 切换；模块包内同步收录两份文档。运行逻辑无改动。
 * v1.3.0：新增**性能去温控**（`bin/perfboostd.sh`，刷入即启用，无开关）：持续解除 CPU/GPU/DDR/UFS/display-fps 性能冷却状态、修正 GPU `thermal_pwrlevel=0`、Android ThermalService 状态锁 0、自动压回 vivo 动态 `peak_profile` 墙；保留充电与电池安全兜底。校正引用：同时注明**原版 Extreme GT（嘟嘟ski & SCENE）** 与 vivo 参考实现 `helloklf/extreme_gt_vivo`。
 * v1.2.0：全新简洁卡片式 WebUI；新增深色/浅色双主题并默认跟随系统，右上角可切换 自动/浅色/深色；新增游戏旁路供电三态开关（关闭/开启/自动）；`auto` 自动识别系统游戏模式并启用 vivo 原生直驱，旁路生效时自动释放强制大电流；WebUI 显示旁路/game flag/原生 director 状态；安全兜底改为可调并实时读取本机电池循环/SOH 给参考建议（因机而异，不再写死电池状态）。

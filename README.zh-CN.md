@@ -3,7 +3,7 @@
 [English (default)](README.md) | **简体中文**
 
 **作者：FuXiang　二改ExtremeGT**
-版本：v1.5.0　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172
+版本：v1.5.1　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172
 
 开源仓库：<https://github.com/GanFanXiang/vivo_v2337_chargeboost>　·　许可证：[GPL-3.0-only](LICENSE)
 
@@ -12,7 +12,7 @@
 * **原版 Extreme GT**：作者 **嘟嘟ski & SCENE**（由 SCENE 生成；原版 module.prop：`id=extreme_gt`，用于 OPPO/Realme/OnePlus 的锁帧与部分温控限制）。原版更新源 / 发布记录：<https://vtools.oss-cn-beijing.aliyuncs.com/addin/extreme_gt.json>。本项目向其整机去温控思路致敬；本仓库不包含原版代码或分发原版 ZIP。
 * **vivo 适配参考**：[helloklf/extreme_gt_vivo](https://github.com/helloklf/extreme_gt_vivo) 是 vivo 的充电调速工具集 / 参考实现，**不是原版 Extreme GT 的官方仓库**。本项目的充电控速参考了它的 vivo vfcs-cms 思路；V2337A 这台内核把温度伪装节点锁成只读，所以实际生效路径改为本机实测可用的 debugfs votable force。
 * **v1.3.0 性能去温控**：为本机 V2337A 实测的独立实现（sysfs cooling state + Android ThermalService override），不含上述项目的代码。
-* **battctl（v1.5.0 合并）**：内存电池电压控制器，原作者 **eta**，基于你提供的 `battctl_20261218` 整理包。`versionCode 150` 合并45个原始 `.o` 变体，源码保存在 `src/battctl/`，并新增统一 WebUI/CLI 后端。每个内核对象的元数据声明 `license=GPL`；原始压缩包没有单独的用户态 LICENSE 文件，因此这里明确保留 eta 署名。
+* **battctl（v1.5.0 合并）**：内存电池电压控制器，原作者 **Desperado**，基于你提供的 `battctl_20261218` 整理包。`versionCode 151` 合并45个原始 `.o` 变体，源码保存在 `src/battctl/`，并新增统一 WebUI/CLI 后端。每个内核对象的元数据声明 `license=GPL`；原始压缩包没有单独的用户态 LICENSE 文件，因此这里明确保留 Desperado 署名。
 
 ## 它解决什么
 
@@ -203,7 +203,7 @@ sh /data/adb/modules/vivo_v2337_chargeboost/bin/battctlctl.sh unload
 
 ## 安装 / 更新
 
-1. KernelSU Manager → 模块 → 从存储安装最新版 ZIP（v1.5.0 为 `vivo_v2337_chargeboost-150-v1.5.0.zip`）。若安装过旧独立 `battctl` 模块，请先移除/停用，再刷入这个合并版。
+1. KernelSU Manager → 模块 → 从存储安装最新版 ZIP（v1.5.1 为 `vivo_v2337_chargeboost-151-v1.5.1.zip`）。若安装过旧独立 `battctl` 模块，请先移除/停用，再刷入这个合并版。
 2. **越狱 / late-load 模式只能用软重启**（硬重启会掉 root，需要重新越狱）：更新后执行软重启；若软重启后守护进程未起来，可在 root shell 执行 `sh /data/adb/modules/vivo_v2337_chargeboost/service.sh`，或者用越狱工具重新加载 KernelSU。晚加载完成并挂载模块后 `service.sh` 会自动启动充电守护进程与性能去温控守护进程（无需手动再点）。普通常驻 root 的手机会在开机 `late_start` 自动启动。
 3. 性能去温控刷入重启后自动生效，无开关；用原装充电器充电时打开模块 WebUI 调节充电档位。日志：`/data/adb/modules/vivo_v2337_chargeboost/chargeboost.log` 与 `perfboost.log`。
 
@@ -255,6 +255,7 @@ sh /data/adb/modules/vivo_v2337_chargeboost/bin/battctlctl.sh off
 
 > 从 v1.3.2 起，每个版本的更新日志同时提供简体中文与 English。
 
+* v1.5.1：更正 battctl 原项目作者署名为 Desperado，运行逻辑无变化。 / Corrected battctl original author attribution to Desperado. No runtime behavior change.
 * v1.5.0：合并 battctl：45个原始内存电池电压内核对象+源码、统一WebUI卡片（顶部CV/FFC、底部关机/term、循环/温度估算）、原子状态+互斥锁+insmod/rmmod校验的root后端、纯事件日志；默认关闭，卸载执行rmmod还原。对 `android_lkm_module_guard` 系统提供显式 marker opt-in，用内置309字节 AArch32 compat `delete_module` helper 仅临时卸载该 guard（不改内核内存，默认不启用；不创建 marker 不绕过）。真机已验证：compat卸载guard后root正常；battctl默认档加载/卸载成功；用户原设置 d/200 成功应用，sysfs关机阈值3100→2900mV，卸载恢复。安全修复：配置不再当shell执行、缺失/不可读/损坏 fail-safe ENABLE=0；手动高电量90%起≤2500mA；空rtype拒绝；负温度解析；force_active/force_val被清自动REARM；perf写失败日志（10分钟节流）；PID cmdline校验；完整卸载清理；V2337A机型护栏；WebUI轮询2s→4s。 / Merged battctl with 45 original memory-only battery-voltage kernel objects + source, unified WebUI card, locked atomic root backend, event-only log, disabled by default, rmmod restore on uninstall. For systems with `android_lkm_module_guard`, an explicit opt-in marker enables a bundled 309-byte AArch32 compat `delete_module` helper to temporarily unload ONLY that guard (no kernel-memory patch, not enabled by default; no marker = no bypass). Real-device verified: guard unload with root intact, battctl default load/unload, user's saved d/200 applied and sysfs shutdown voltage 3100→2900mV, restored on unload. Safety fixes as listed: safe config parse/fail-safe, manual SOC cap, empty rtype, signed temp, REARM, perf write warnings, PID validation, full uninstall cleanup, model guard, WebUI poll 2s→4s.
 * v1.4.2：省电重构。未插真实充电器/PC SDP 时充电守护挂起完整循环，仅每4秒用内置读监听，真实充电器≤4秒恢复；性能去温控在“息屏且未充电”时完全暂停清理（只留背光/充电状态监听），亮屏立即恢复；亮屏空闲1秒巡护、实际校正后约100轮0.2秒快速模式、息屏充电3秒；每轮仅查CPU/GPU热点节点，全量每5轮；两守护用FIFO内建 `read -t` 定时等待，无 sleep fork；日志保持事件触发。真机充电回归73秒/均19.33W/峰22.82W，待机CPU息屏≈0.25%、亮屏≈0.35%单核。 / Power-saving rework: charger-gated charge daemon, screen-off non-charging performance enforcement pause, adaptive patrol and forkless FIFO timed waits; verified real session and measured ~0.25% one-core screen-off / ~0.35% awake idle.
 * v1.4.1：修正充电守护启动日志的版本号；明确功率在每个控制循环采样一次（实测约1–2秒）且平均按实际经过时间加权；补充 v1.4 真实充电回归记录。 / Fixed the charge daemon startup log version string; clarified per-control-loop sampling (~1–2s in practice) and actual-elapsed-time weighting; added the v1.4 real-charge regression record.
@@ -270,7 +271,7 @@ sh /data/adb/modules/vivo_v2337_chargeboost/bin/battctlctl.sh off
 
 本项目以 **GPL-3.0-only** 许可证开源，版权归 FuXiang 所有，完整条款见仓库根目录 `LICENSE`。
 本模块是 FuXiang 的二改作品（【FuXiang 二改ExtremeGT】），与原版 Extreme GT 及 vivo 参考实现的作者均无隶属或背书关系；不含原版及其他项目的闭源/加密代码。
-合并的 battctl 内核模块与源码署名 **eta**（原始 `battctl_20261218`）。每个内核对象声明 `license=GPL`；原整理包没有为用户态 UI/脚本单独提供 LICENSE 文件。源码在 `src/battctl/`，对象哈希见 `src/battctl/SHA256SUMS`。
+合并的 battctl 内核模块与源码署名 **Desperado**（原始 `battctl_20261218`）。每个内核对象声明 `license=GPL`；原整理包没有为用户态 UI/脚本单独提供 LICENSE 文件。源码在 `src/battctl/`，对象哈希见 `src/battctl/SHA256SUMS`。
 
 **参考项目（原版与 vivo 参考分别注明）**
 

@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # battctlctl.sh - in-module backend for the memory-only battery voltage profile
-# controller (original battctl by eta, merged into vivo_v2337_chargeboost).
+# controller (original battctl by Desperado, merged into vivo_v2337_chargeboost).
 #
 # The 45 precompiled kernel objects bin/battctl/k_<top>_<cut>.o patch ONLY
 # runtime memory of the battery voltage tables. insmod applies, rmmod restores

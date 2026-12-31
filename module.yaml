@@ -16,7 +16,7 @@ metamodule: false
 authors:
   - name: FuXiang
     url: https://github.com/GanFanXiang
-  - name: eta
+  - name: Desperado
 
 compatibility:
   androidMinApi: 34

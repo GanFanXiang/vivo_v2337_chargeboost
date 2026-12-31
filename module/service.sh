@@ -50,7 +50,7 @@ MODDIR="$MODDIR" setsid /system/bin/sh "$MODDIR/bin/chargeboostd.sh" </dev/null 
 MODDIR="$MODDIR" setsid /system/bin/sh "$MODDIR/bin/perfboostd.sh" </dev/null >/dev/null 2>&1 &
 
 # battctl (merged from the original memory-only battery-voltage module, author
-# eta) needs the battery power_supply drivers ready. Apply saved state once,
+# Desperado) needs the battery power_supply drivers ready. Apply saved state once,
 # 30s after service start; event-only log output. Default state is disabled.
 if [ -f "$MODDIR/bin/battctlctl.sh" ]; then
   MODDIR="$MODDIR" setsid /system/bin/sh -c 'sleep 30; exec /system/bin/sh "$MODDIR/bin/battctlctl.sh" boot' >> "$MODDIR/battctl.log" 2>&1 &

@@ -3,7 +3,7 @@
 MODDIR=${0%/*}
 case "$MODDIR" in /*) ;; *) MODDIR=/data/adb/modules/vivo_v2337_chargeboost ;; esac
 
-echo "=== vivo X Fold3 Pro (V2337A) 去温控快充 · FuXiang 二改ExtremeGT ==="
+echo "=== vivo X Fold3 Pro (V2337A) 快充与性能去温控 · FuXiang 二改ExtremeGT ==="
 if [ -f "$MODDIR/config.conf" ]; then
   grep -E '^(ENABLE|MODE|FCC_MA|AUTO_STAGES|BYPASS_MODE|ALLOWED_TYPES|SAFETY_TEMP_C|SAFETY_RESUME_C|HEARTBEAT_SEC)=' "$MODDIR/config.conf"
 fi
@@ -32,3 +32,18 @@ fi
 echo "bypass: prop=$(getprop persist.vivo.game_bypass_charge_flag 2>/dev/null) cms=$(cat /sys/class/cms_class/game_bypass_charge_flag 2>/dev/null) game_mode=$(settings get secure is_game_mode 2>/dev/null)"
 echo "--- 最近日志 ---"
 tail -n 12 "$MODDIR/chargeboost.log" 2>/dev/null
+echo "--- 性能去温控（v1.3.0 刷入即开启，无开关）---"
+if [ -f "$MODDIR/perfboost.pid" ]; then
+  ppid=$(cat "$MODDIR/perfboost.pid" 2>/dev/null)
+  if [ -n "$ppid" ] && kill -0 "$ppid" 2>/dev/null; then
+    echo "perfboostd: running (pid $ppid)"
+  else
+    echo "perfboostd: not running (stale pid file)"
+  fi
+else
+  echo "perfboostd: not running"
+fi
+echo "ThermalService: $(dumpsys thermalservice 2>/dev/null | grep -E 'Thermal Status:' | head -n 1 | tr -d '\r')"
+echo "GPU: thermal_pwrlevel=$(cat /sys/class/kgsl/kgsl-3d0/thermal_pwrlevel 2>/dev/null) max_freq=$(cat /sys/class/kgsl/kgsl-3d0/devfreq/max_freq 2>/dev/null)"
+echo "perfboost.log:"
+tail -n 4 "$MODDIR/perfboost.log" 2>/dev/null

@@ -3,13 +3,13 @@
 # version / versionCode come from module/module.prop inside the release ZIP.
 schemaVersion: 1
 id: vivo_v2337_chargeboost
-name: vivo X Fold3 Pro 去温控快充
-summary: "FuXiang 二改ExtremeGT：vivo X Fold3 Pro（V2337A）WebUI 多档位 / 自动电量阶段快充，支持游戏旁路供电与可调安全兜底。"
+name: vivo X Fold3 Pro 快充与性能去温控
+summary: "FuXiang 二改ExtremeGT：vivo X Fold3 Pro（V2337A）WebUI 快充 + 刷入即启用的性能去温控（解除 CPU/GPU 性能降频与框架热状态，保留充电安全兜底），支持游戏旁路供电。"
 description: README.md
 license: GPL-3.0-only
 homepage: https://github.com/GanFanXiang/vivo_v2337_chargeboost
 support: https://github.com/GanFanXiang/vivo_v2337_chargeboost/issues
-tags: [charging, battery, webui, vivo, kernelsu]
+tags: [charging, battery, webui, vivo, kernelsu, performance, gaming, thermal]
 icon: assets/icon.png
 metamodule: false
 

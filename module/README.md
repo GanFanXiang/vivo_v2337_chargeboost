@@ -1,11 +1,15 @@
-# vivo X Fold3 Pro（V2337A）去温控快充 · WebUI 版
+# vivo X Fold3 Pro（V2337A）去温控快充 + 性能去温控 · WebUI 版
 
 **作者：FuXiang　二改ExtremeGT**
-版本：v1.2.0　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172
+版本：v1.3.0　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172
 
 开源仓库：<https://github.com/GanFanXiang/vivo_v2337_chargeboost>　·　许可证：[GPL-3.0-only](LICENSE)
 
-参考了 [helloklf/extreme_gt_vivo](https://github.com/helloklf/extreme_gt_vivo) 的 vivo vfcs-cms 充电控速思路；V2337A 这台内核把温度伪装节点锁成只读，所以实际生效路径改为本机实测可用的 debugfs votable force。
+**参考与出处**
+
+* **原版 Extreme GT**：作者 **嘟嘟ski & SCENE**（由 SCENE 生成；原版 module.prop：`id=extreme_gt`，用于 OPPO/Realme/OnePlus 的锁帧与部分温控限制）。原版更新源 / 发布记录：<https://vtools.oss-cn-beijing.aliyuncs.com/addin/extreme_gt.json>。本项目向其整机去温控思路致敬；本仓库不包含原版代码或分发原版 ZIP。
+* **vivo 适配参考**：[helloklf/extreme_gt_vivo](https://github.com/helloklf/extreme_gt_vivo) 是 vivo 的充电调速工具集 / 参考实现，**不是原版 Extreme GT 的官方仓库**。本项目的充电控速参考了它的 vivo vfcs-cms 思路；V2337A 这台内核把温度伪装节点锁成只读，所以实际生效路径改为本机实测可用的 debugfs votable force。
+* **v1.3.0 性能去温控**：为本机 V2337A 实测的独立实现（sysfs cooling state + Android ThermalService override），不含上述项目的代码。
 
 ## 它解决什么
 
@@ -24,7 +28,7 @@
 
 ## WebUI（v1.1+，v1.2 增加游戏旁路）
 
-把模块更新到本版本并重启后，在 KernelSU Manager 的模块页面点 **WebUI / 打开** 进入面板（action 按钮也会显示状态）。
+把模块更新到本版本并完成软重启（或重新越狱载入 KernelSU 模块）后，在 KernelSU Manager 的模块页面点 **WebUI / 打开** 进入面板（action 按钮也会显示状态）。
 
 界面使用简洁卡片式布局，提供 **深色 / 浅色两套主题**，默认跟随系统深浅色（`prefers-color-scheme`）；
 右上角主题按钮可循环切换「自动 → 浅色 → 深色」，选择保存在 WebUI 的 `localStorage`（键 `cb_theme`）。
@@ -82,6 +86,32 @@ WebUI 新增“游戏旁路供电”卡片，调用 vivo 原生直驱/旁路充�
 * 本机已验证：设 director=1 后 prop/cms flag 立即变为 1，恢复 0 后马上回到 0；直驱需有线充电且电量 ≥20%，低于 20% 由 vivo 原生逻辑抑制。
 * 该开关由本模块接管 `settings_battery_charge_director`；若你想用系统设置里的原生“直驱供电”开关，请先把 WebUI 的旁路设为关闭。
 
+## 性能去温控（v1.3.0，刷入即启用，无开关）
+
+从 v1.3.0 开始，模块每次开机启动两个独立守护进程：原有的 `chargeboostd.sh` 负责充电功率/旁路/安全兜底；新增的 **`bin/perfboostd.sh` 负责性能去温控**，不需要在 WebUI 打开任何开关，也不受充电 `ENABLE` 开关影响。
+
+`perfboostd.sh` 约每 0.2 秒巡护并自动校正：
+
+* 将 **CPU**（`cpu-cluster*`、`cpufreq-cpu*`、`thermal-cluster-*`、`thermal-pause-*`、`pause-cpu*`、`cpu-hotplug*`）、**GPU**（`gpu`、`devfreq-...kgsl`）、**DDR**（`ddr-cdev`）、**UFS**（`ufs1`）、**显示帧率**（`display-fps`）这些性能冷却设备的 `cur_state` 清零；
+* GPU `thermal_pwrlevel` 校正为 `0`（GPU 最高 903MHz 档；不锁死实际帧率）；
+* 执行 `cmd thermalservice override-status 0`，把 Android 框架热状态锁为 0（不再因 `Thermal Status: 1~3` 限制游戏帧率、亮度、后台任务），启动失败会重试；
+* 若 vivo PEM 的动态性能墙把 `Settings.Secure peak_profile` 改成非 0，自动压回 0。
+
+**边界（只做性能，不碰充电安全）**
+
+* 不写 `battery` 冷却设备、不改 CMS/VFCS 充电节点和 `DCHG_FCC`；充电高温安全兜底仍然是原来的 `SAFETY_TEMP_C=48` / `SAFETY_RESUME_C=44`。
+* 不伪造任何温度读数，不修改 thermal zone 或临界关机关断 trip；只把性能降频/锁帧/降亮度的冷却状态解除。**DVFS 仍然正常工作**（不会把 CPU governor 改成 performance，也不强制最低频）。
+* 去温控开启后手机在重载/游戏中会更热，这是该功能的预期代价；如出现异常请立刻停止重载，或杀掉 `perfboostd` / 卸载模块（`ThermalService` 会恢复原厂状态，厂商会重新限流）。仅适配 V2337A，其他机型不要刷。
+
+**检查命令（root）**
+
+```sh
+cat /data/adb/modules/vivo_v2337_chargeboost/perfboost.log
+dumpsys thermalservice | grep -E 'IsStatusOverride|Thermal Status:'
+```
+
+正常时 `Thermal Status: 0`、`IsStatusOverride: true`；停止守护进程或卸载模块时会自动 `cmd thermalservice reset` 交还原厂温控状态（其他冷却状态由厂商 thermal-engine 自行重新限流）。
+
 ## 保留的安全边界
 
 * **没有伪造任何温度读数**，电池/主板 NTC 等仍真实上报。
@@ -107,9 +137,9 @@ WebUI 新增“游戏旁路供电”卡片，调用 vivo 原生直驱/旁路充�
 
 ## 安装 / 更新
 
-1. KernelSU Manager → 模块 → 从存储安装 `vivo_v2337_chargeboost_v1.2.0.zip`（旧版可直接覆盖更新）。
-2. 重启手机（更新后要重启一次以启动新守护进程）。
-3. 用原装充电器充电，打开模块 WebUI 调节档位。日志位置：`/data/adb/modules/vivo_v2337_chargeboost/chargeboost.log`。
+1. KernelSU Manager → 模块 → 从存储安装 `vivo_v2337_chargeboost-130-v1.3.0.zip`（v1.2.0 可直接覆盖更新）。
+2. **越狱 / late-load 模式只能用软重启**（硬重启会掉 root，需要重新越狱）：更新后执行软重启；若软重启后守护进程未起来，可在 root shell 执行 `sh /data/adb/modules/vivo_v2337_chargeboost/service.sh`，或者用越狱工具重新加载 KernelSU。晚加载完成并挂载模块后 `service.sh` 会自动启动充电守护进程与性能去温控守护进程（无需手动再点）。普通常驻 root 的手机会在开机 `late_start` 自动启动。
+3. 性能去温控刷入重启后自动生效，无开关；用原装充电器充电时打开模块 WebUI 调节充电档位。日志：`/data/adb/modules/vivo_v2337_chargeboost/chargeboost.log` 与 `perfboost.log`。
 
 ## 命令行 / 排错
 
@@ -137,8 +167,18 @@ sh /data/adb/modules/vivo_v2337_chargeboost/bin/chargeboostctl.sh enable
 * 热重载：`set 5000→6000`、`set_safety 46/42→48/44` 均 1~3 秒内被守护日志确认；非法安全阈值（超出范围/恢复≥触发）被拒绝。
 * WebUI：两段内联 JS 通过 `node --check`；假 DOM + 模拟 KernelSU 桥接运行 23 项冒烟测试全部通过（实时功率渲染、自动档标签/展开编辑、主题切换、安全阈值保存、旁路按钮调用等）。
 
+## v1.3 回归记录
+
+* V2337A 原始状态（8 核满载前）：CPU 被厂商冷却压到 `1.57/2.19/2.19/1.48GHz`（硬件上限 `2.27/3.15/2.96/3.30GHz`），GPU `thermal_pwrlevel=6 → 578MHz`（硬件 903MHz），`dumpsys thermalservice` 为 `Thermal Status: 3`。
+* 原型：只清零 `cooling_device32/33/35/37/40`（4 个 CPU cluster + GPU）的 `cur_state` 后，CPU `scaling_max_freq` 立即恢复硬件满频、GPU 恢复 `thermal_pwrlevel=0 / 903MHz`；Android ThermalService `override-status 0` 后 `Thermal Status: 0` 且 `IsStatusOverride: true`。
+* 150 秒 8 核满载 + 早期 0.4 秒原型矫正器：厂商 thermal-engine 只在约 47 秒时尝试重写 `cdev33/35/40` 共 3 次，均被矫正器清回 0；38 个采样中 CPU 上限全部为硬件满频、GPU 频率上限始终 903MHz 且 `thermal_pwrlevel=0`；最高壳温约 44.8°C、电池 39.6°C、GPU 67.5°C，未触发充电安全兜底。
+* 正式 v1.3.0 装机：`perfboostd` 启动即清 5 个性能冷却状态并覆写框架热状态；杀 `perfboostd` 后自动清理 PID、`ThermalService` 恢复原厂状态（高温时 HAL 报 `Thermal Status: 4`），再次执行 `service.sh` 立即回到 `IsStatusOverride: true / Thermal Status: 0`。
+* 正式 v1.3.0 62 秒 8 核满载：厂商重写 2 个冷却状态被自动清回；14 个采样中 CPU 上限除 1 个 0.4 秒巡护窗口内短暂显示 2.7648GHz 外均为硬件满频，GPU 频率上限始终 903MHz、`thermal_pwrlevel=0`，壳温升到 47.1°C 仍未被锁；`peak_profile=0`。随后把巡护间隔收紧为 0.2 秒以缩小该瞬时窗口。
+* 越狱模式实测：硬重启后 root 丢失是 late-load 机制所致，非模块故障；重新越狱加载 KernelSU 后 `service.sh` 自动拉起 `chargeboostd` 与 `perfboostd`，框架服务未就绪时 `override-status` 先记录 retry pending、3 秒后自动重试成功，`Thermal Status` 回到 0。Root 一旦可用模块即自动生效；这类机器平时请用软重启。
+
 ## 更新记录
 
+* v1.3.0：新增**性能去温控**（`bin/perfboostd.sh`，刷入即启用，无开关）：持续解除 CPU/GPU/DDR/UFS/display-fps 性能冷却状态、修正 GPU `thermal_pwrlevel=0`、Android ThermalService 状态锁 0、自动压回 vivo 动态 `peak_profile` 墙；保留充电与电池安全兜底。校正引用：同时注明**原版 Extreme GT（嘟嘟ski & SCENE）** 与 vivo 参考实现 `helloklf/extreme_gt_vivo`。
 * v1.2.0：全新简洁卡片式 WebUI；新增深色/浅色双主题并默认跟随系统，右上角可切换 自动/浅色/深色；新增游戏旁路供电三态开关（关闭/开启/自动）；`auto` 自动识别系统游戏模式并启用 vivo 原生直驱，旁路生效时自动释放强制大电流；WebUI 显示旁路/game flag/原生 director 状态；安全兜底改为可调并实时读取本机电池循环/SOH 给参考建议（因机而异，不再写死电池状态）。
 * v1.1.0：新增模块内 WebUI；手动 6 档 + 500~9800mA 自定义；新增自动档（按电量阶段自动调节，阶段可增删/逐项修改）；配置热重载；作者改为 FuXiang / 二改ExtremeGT。
 * v1.0.0：初版，固定 `FCC_MA=6000`，实测约 50W 电池侧。
@@ -146,5 +186,9 @@ sh /data/adb/modules/vivo_v2337_chargeboost/bin/chargeboostctl.sh enable
 ## 开源许可
 
 本项目以 **GPL-3.0-only** 许可证开源，版权归 FuXiang 所有，完整条款见仓库根目录 `LICENSE`。
-本模块是 FuXiang 对 ExtremeGT_vivo 思路的二改实现（【FuXiang 二改ExtremeGT】），
-与 ExtremeGT_vivo 原作者无隶属或背书关系；参考项目：<https://github.com/helloklf/extreme_gt_vivo>。
+本模块是 FuXiang 的二改作品（【FuXiang 二改ExtremeGT】），与原版 Extreme GT 及 vivo 参考实现的作者均无隶属或背书关系；不含原版及其他项目的闭源/加密代码。
+
+**参考项目（原版与 vivo 参考分别注明）**
+
+* 原版 **Extreme GT**（作者嘟嘟ski & SCENE，SCENE 生成）：官方更新源 <https://vtools.oss-cn-beijing.aliyuncs.com/addin/extreme_gt.json>（原版 module.prop 的 `updateJson` 即此地址；原版主要面向 OPPO/Realme/OnePlus）。本项目感谢其整机去温控思路的启发。
+* vivo 充电调速工具集 / 参考实现：[helloklf/extreme_gt_vivo](https://github.com/helloklf/extreme_gt_vivo)（不是原版 Extreme GT 的官方仓库；其 README 也致谢过原版与社区项目）。

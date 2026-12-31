@@ -6,6 +6,13 @@ if [ -f "$MODDIR/chargeboost.pid" ]; then
   pid=$(cat "$MODDIR/chargeboost.pid" 2>/dev/null)
   case "$pid" in ''|*[!0-9]*) ;; *) kill "$pid" 2>/dev/null ;; esac
 fi
+# v1.3.0: stop always-on performance de-thermal daemon and unlock framework thermal status.
+if [ -f "$MODDIR/perfboost.pid" ]; then
+  ppid=$(cat "$MODDIR/perfboost.pid" 2>/dev/null)
+  case "$ppid" in ''|*[!0-9]*) ;; *) kill "$ppid" 2>/dev/null ;; esac
+fi
+sleep 1
+cmd thermalservice reset >/dev/null 2>&1
 for d in /sys/kernel/debug /data/local/tmp/chargeboost_dbg; do
   if [ -f "$d/pmic-votable/DCHG_FCC/force_active" ]; then
     echo 0 > "$d/pmic-votable/DCHG_FCC/force_active" 2>/dev/null

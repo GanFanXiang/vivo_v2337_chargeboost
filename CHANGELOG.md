@@ -3,6 +3,11 @@
 > **规范 / Policy：** 从 v1.3.2 起，每个版本的更新日志同时提供简体中文和 English。  
 > Every release entry from v1.3.2 onward is provided in both Simplified Chinese and English.
 
+## v1.4.1
+
+- 修正充电守护启动日志的版本号；明确功率在每个控制循环采样一次（实测约 1–2 秒），平均按实际经过时间加权；补充真实充电回归记录。
+- Fixed the charge daemon startup log version string; clarified per-control-loop sampling (~1–2 seconds in practice) and actual-elapsed-time weighting; added the real-charge regression record.
+
 ## v1.4.0
 
 - 新增「本次充电」统计：用时、USB 输入与电池侧时间加权平均功率、峰值及出现时刻/电量/温度、电池侧与输入能量（Wh）、估算净充入电量（mAh）、电量变化、采样数；拔线后保留最近一次，守护重启不丢。

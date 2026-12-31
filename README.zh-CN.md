@@ -3,7 +3,7 @@
 [English (default)](README.md) | **简体中文**
 
 **作者：FuXiang　二改ExtremeGT**
-版本：v1.4.0　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172
+版本：v1.4.1　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172
 
 开源仓库：<https://github.com/GanFanXiang/vivo_v2337_chargeboost>　·　许可证：[GPL-3.0-only](LICENSE)
 
@@ -52,7 +52,7 @@
 * **时间加权平均输入功率**（USB 口）与平均电池侧功率。
 * **峰值输入功率**与电池侧峰值，并记录峰值出现时刻、当时电量和电池温度。
 * 电池侧充入能量（Wh）、输入侧能量（Wh）、估算净充入电量（mAh）、开始→结束/当前的电量变化。
-* 会话在“真实充电器（非 SDP）在线且 Charging，或旁路充电生效”时开始，电脑 SDP 调试连接不计入；同一充电器的状态短暂抖动（例如原厂 50% 内阻脉冲停充）≤5 秒不会切断会话，真正拔线则立即结束。统计数据持久化，守护重启不丢。功率约每秒采样一次，平均按全程时间加权；能量与净充入电量由实时读数积分估算，不是库仑计校准值。旁路时电池侧可能接近 0，而输入侧仍统计给系统供电的功率。
+* 会话在“真实充电器（非 SDP）在线且 Charging，或旁路充电生效”时开始，电脑 SDP 调试连接不计入；同一充电器的状态短暂抖动（例如原厂 50% 内阻脉冲停充）≤5 秒不会切断会话，真正拔线则立即结束。统计数据持久化，守护重启不丢。功率在每个充电控制循环采样一次（实测约 1–2 秒；按实际经过时间间隔加权），平均按全程时间加权；能量与净充入电量由实时读数积分估算，不是库仑计校准值。旁路时电池侧可能接近 0，而输入侧仍统计给系统供电的功率。
 
 ### 手动档位 + 自定义
 
@@ -198,10 +198,16 @@ sh /data/adb/modules/vivo_v2337_chargeboost/bin/chargeboostctl.sh enable
 * 正式 v1.3.0 62 秒 8 核满载：厂商重写 2 个冷却状态被自动清回；14 个采样中 CPU 上限除 1 个 0.4 秒巡护窗口内短暂显示 2.7648GHz 外均为硬件满频，GPU 频率上限始终 903MHz、`thermal_pwrlevel=0`，壳温升到 47.1°C 仍未被锁；`peak_profile=0`。随后把巡护间隔收紧为 0.2 秒以缩小该瞬时窗口。
 * 越狱模式实测：硬重启后 root 丢失是 late-load 机制所致，非模块故障；重新越狱加载 KernelSU 后 `service.sh` 自动拉起 `chargeboostd` 与 `perfboostd`，框架服务未就绪时 `override-status` 先记录 retry pending、3 秒后自动重试成功，`Thermal Status` 回到 0。Root 一旦可用模块即自动生效；这类机器平时请用软重启。
 
+## v1.4 回归记录
+
+* 原装充电器真实会话（95%→96% 高电量，功率自然衰减）：`session_type=PD_PPS`，用时 **110秒**、50 次采样；平均输入 **15.16W**、峰值输入 **20.51W**；平均电池侧 12.95W、峰值 18.53W；输入能量 463mWh、电池侧能量 395mWh、估算净充入 44mAh；峰值时刻电量 95%、电池 29.6°C。原始积分计数 `SESS_USB_ENERGY_MWS=1667360`、`SESS_BAT_ENERGY_MWS=1424042`、`SESS_CHARGE_MAS=160396`，与 `chargeboostctl` 输出的平均值/能量手算一致。
+* 拔线并重新插回电脑 SDP 后，最近一次会话保持 `session_state=ended`，没有被 SDP 伪造成新会话；本次充电的事件日志只有会话 started/ended 两行，无 heartbeat；会话文件跨守护重启保留。
+
 ## 更新记录
 
 > 从 v1.3.2 起，每个版本的更新日志同时提供简体中文与 English。
 
+* v1.4.1：修正充电守护启动日志的版本号；明确功率在每个控制循环采样一次（实测约1–2秒）且平均按实际经过时间加权；补充 v1.4 真实充电回归记录。 / Fixed the charge daemon startup log version string; clarified per-control-loop sampling (~1–2s in practice) and actual-elapsed-time weighting; added the v1.4 real-charge regression record.
 * v1.4.0：新增「本次充电」统计卡片：用时、USB 输入与电池侧时间加权平均功率、峰值及峰值时刻/电量/温度、电池侧与输入能量（Wh）、估算净充入电量（mAh）、电量变化与采样数；拔线后保留最近一次会话，守护重启不丢。WebUI 加载加固：CSS 内联进 HTML、布局前绘制主题根基色、移除 `background-attachment:fixed`、初始化异常显示顶部提示。 / Added the "This charge" statistics card (duration, time-weighted average USB/battery power, peak with time/SOC/temp, input and battery-side energy Wh, estimated net charge mAh, SOC change, sample count; last session retained and persisted across restarts) and WebUI loading hardening (inlined CSS, themed root background before layout, removed fixed background attachment, setup-error banner).
 * v1.3.2：修复已知问题。 / Fixed known issues.
 * v1.3.1：项目文档双语化——默认 [README.md](README.md) 为英文，简体中文为 `README.zh-CN.md`，两页顶部都提供 `English (default) | 简体中文` 切换；模块包内同步收录两份文档。运行逻辑无改动。

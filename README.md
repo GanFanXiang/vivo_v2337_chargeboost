@@ -3,7 +3,7 @@
 **English (default) | [简体中文](README.zh-CN.md)**
 
 **Author: FuXiang · 二改ExtremeGT (modified from ExtremeGT)**
-Version: v1.4.0 · Tested on: OriginOS 7 / Android 17 / kernel 6.1.172
+Version: v1.4.1 · Tested on: OriginOS 7 / Android 17 / kernel 6.1.172
 
 Source: <https://github.com/GanFanXiang/vivo_v2337_chargeboost> · License: [GPL-3.0-only](LICENSE)
 
@@ -51,7 +51,7 @@ The new **“This charge”** card measures the current charging session automat
 * Time-weighted **average USB-input power** and **average battery-side power**.
 * **Peak USB-input power** and peak battery-side power, plus the time, battery level and battery temperature recorded when the input peak occurred.
 * Energy delivered to the battery (Wh), USB-input energy (Wh), estimated net charge into the battery (mAh), and SOC change from start → end/current.
-* A session starts when a real charger (non-SDP USB type) is online and charging, or when bypass charging is active; PC SDP debugging connections are ignored. A same-charger status blink of up to 5 seconds (for example the stock 50% resistance-pulse pause) does not split a session; a real unplug ends it immediately. Counters persist across daemon restarts. Power is sampled about once per second; averages are time-weighted, while energy and net charge are integrated estimates from live readings (not coulomb-meter-calibrated values). During bypass the battery side can be near zero while USB input still measures the power supplied to the system.
+* A session starts when a real charger (non-SDP USB type) is online and charging, or when bypass charging is active; PC SDP debugging connections are ignored. A same-charger status blink of up to 5 seconds (for example the stock 50% resistance-pulse pause) does not split a session; a real unplug ends it immediately. Counters persist across daemon restarts. Power is sampled once per charge-control loop (roughly every 1–2 seconds; the actual elapsed interval is used), averages are time-weighted, while energy and net charge are integrated estimates from live readings (not coulomb-meter-calibrated values). During bypass the battery side can be near zero while USB input still measures the power supplied to the system.
 
 ### Manual levels + custom current
 
@@ -197,10 +197,16 @@ The force override only exists while the module runs; the kernel debugfs state i
 * Installed v1.3.0 under 62s 8-core full load: vendor rewrote two cooling states, cleared automatically. In 14 samples the CPU caps were full hardware limits except one 0.4s patrol window briefly showing 2.7648GHz; GPU max frequency cap stayed 903MHz with `thermal_pwrlevel=0`; shell reached 47.1°C with no throttling; `peak_profile=0`. The patrol interval was then tightened to 0.2s to shrink that transient window.
 * Jailbreak-mode observation: root loss after a hard reboot is caused by late-load, not by the module. After re-jailbreaking to load KernelSU, `service.sh` automatically started `chargeboostd` and `perfboostd`; while the framework service was still starting, `override-status` logged retry pending and succeeded by itself 3 seconds later, returning `Thermal Status` to 0. Once root is available the module takes effect automatically; such devices should normally use soft reboot.
 
+## v1.4 regression record
+
+* Real stock-charger session at high SOC (95%→96%, so power naturally tapered): `session_type=PD_PPS`, duration **110s**, 50 samples. Average input **15.16W**, peak input **20.51W**; average battery side 12.95W, peak 18.53W; USB-input energy 463mWh, battery energy 395mWh, estimated net charge 44mAh. Peak recorded at SOC 95%, battery 29.6°C. Raw counters: `SESS_USB_ENERGY_MWS=1667360`, `SESS_BAT_ENERGY_MWS=1424042`, `SESS_CHARGE_MAS=160396` — averages/energies emitted by `chargeboostctl` match manual division.
+* After unplugging and reconnecting PC SDP, the last session remained `session_state=ended` and no fake SDP session was created. The event log for this charge contains only the session-started and session-ended lines (no heartbeat). The session file persisted across daemon restarts.
+
 ## Changelog
 
 > From v1.3.2 onward, every changelog entry is provided in both Simplified Chinese and English.
 
+* v1.4.1: Fixed the charge daemon startup log version string; clarified that power is sampled once per control loop (about 1–2s in practice) and averages use the actual elapsed time. Added the v1.4 real-charge regression record. / 修正充电守护启动日志的版本号；明确功率在每个控制循环采样一次（实测约1–2秒）且平均按实际经过时间加权；补充 v1.4 真实充电回归记录。
 * v1.4.0: Added the “This charge” statistics card: duration, time-weighted average USB/battery-side power, peak power with time/SOC/temperature, battery-side and input energy (Wh), estimated net charge (mAh), SOC change and sample count; last session is retained after unplug and persists across daemon restarts. WebUI loading hardening: CSS inlined into HTML, themed root background painted before layout, removed `background-attachment:fixed`, and setup errors shown in a banner. / 新增「本次充电」统计卡片：用时、USB 输入与电池侧时间加权平均功率、峰值及峰值时刻/电量/温度、电池侧与输入能量（Wh）、估算净充入电量（mAh）、电量变化与采样数；拔线后保留最近一次会话，重启守护不丢；WebUI 加载加固：CSS 内联进 HTML、布局前先绘制主题根底色、移除 `background-attachment:fixed`、初始化异常显示提示。
 * v1.3.2: Fixed known issues. / 修复已知问题。
 * v1.3.1: Documentation is now bilingual — English `README.md` is the default, Simplified Chinese lives in `README.zh-CN.md`; both have an `English (default) | 简体中文` switch. No runtime/thermal logic changes.

@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # vivo X Fold3 Pro (V2337A) charge-boost daemon.
 # Author: FuXiang / 二改ExtremeGT
-# Version: v1.3.1 (charge control; performance de-thermal is bin/perfboostd.sh)
+# Version: v1.3.2 (event-only logging; performance de-thermal is bin/perfboostd.sh)
 #
 # Proven mechanism on V2337A (OriginOS 7 / kernel 6.1.172):
 #   /sys/kernel/debug/pmic-votable/DCHG_FCC/force_val    <- target battery current (mA)
@@ -25,7 +25,7 @@ FCC_MA=${FCC_MA:-6000}
 ALLOWED_TYPES=${ALLOWED_TYPES:-PD_PPS}
 SAFETY_TEMP_C=${SAFETY_TEMP_C:-48}
 SAFETY_RESUME_C=${SAFETY_RESUME_C:-44}
-HEARTBEAT_SEC=${HEARTBEAT_SEC:-60}
+HEARTBEAT_SEC=${HEARTBEAT_SEC:-0}
 DEFAULT_AUTO_STAGES="0:4500,20:5500,40:6000,60:5000,75:4000,90:2500"
 AUTO_STAGES=${AUTO_STAGES:-$DEFAULT_AUTO_STAGES}
 BYPASS_MODE=${BYPASS_MODE:-off}
@@ -51,7 +51,7 @@ LAST_GAME_POLL=0
 LAST_GAME_STATE="0"
 LAST_CONFIG_SIG=""
 
-log() { printf '%s %s\n' "$(date '+%m-%d %H:%M:%S')" "$*" >> "$LOG"; }
+log() { printf '%s %s\n' "$(date '+%m-%d %H:%M:%S')" "$*" >> "$LOG"; rotate_log; }
 
 rotate_log() {
   [ -f "$LOG" ] || return 0
@@ -81,7 +81,7 @@ load_config() {
   ALLOWED_TYPES="PD_PPS"
   SAFETY_TEMP_C=48
   SAFETY_RESUME_C=44
-  HEARTBEAT_SEC=60
+  HEARTBEAT_SEC=0
   AUTO_STAGES="$DEFAULT_AUTO_STAGES"
   BYPASS_MODE=off
   if [ -f "$CONF" ]; then . "$CONF"; fi
@@ -112,8 +112,10 @@ load_config() {
     SAFETY_LO=$((SAFETY_RESUME_C * 10))
   fi
 
-  is_uint "$HEARTBEAT_SEC" || HEARTBEAT_SEC=60
-  [ "$HEARTBEAT_SEC" -lt 5 ] && HEARTBEAT_SEC=5
+  is_uint "$HEARTBEAT_SEC" || HEARTBEAT_SEC=0
+  # 0 = event-only logging (default). Positive values are an optional debug
+  # heartbeat; keep a sane floor so an accidental value cannot spam the log.
+  if [ "$HEARTBEAT_SEC" -gt 0 ] && [ "$HEARTBEAT_SEC" -lt 5 ]; then HEARTBEAT_SEC=5; fi
 
   case "$AUTO_STAGES" in
     ''|*[!0-9:,]*) AUTO_STAGES="$DEFAULT_AUTO_STAGES" ;;
@@ -215,7 +217,7 @@ fi
 echo $$ > "$PIDFILE" 2>/dev/null
 rotate_log
 load_config
-  log "daemon v1.3.1 started: ENABLE=$ENABLE MODE=$MODE FCC_MA=$FCC_MA types=[$ALLOWED_TYPES] safety=${SAFETY_TEMP_C}C/${SAFETY_RESUME_C}C hb=${HEARTBEAT_SEC}s bypass=$BYPASS_MODE stages=[$AUTO_STAGES]"
+  log "daemon v1.3.2 started (event-only logs; optional hb=${HEARTBEAT_SEC}s): ENABLE=$ENABLE MODE=$MODE FCC_MA=$FCC_MA types=[$ALLOWED_TYPES] safety=${SAFETY_TEMP_C}C/${SAFETY_RESUME_C}C bypass=$BYPASS_MODE stages=[$AUTO_STAGES]"
 
 # A previous instance may have been killed hard while force_active=1.
 if [ "$(cat "$VOTE/force_active" 2>/dev/null)" != "0" ]; then
@@ -376,7 +378,9 @@ while :; do
     fi
   fi
 
-  if [ "$FORCE_ACTIVE" = "1" ] && [ $((now - LAST_HB)) -ge "$HEARTBEAT_SEC" ]; then
+  # Periodic charging heartbeat is OPT-IN for debugging only. Default 0 means
+  # logs are purely event-driven: state changes, config reloads, actual errors.
+  if [ "$HEARTBEAT_SEC" -gt 0 ] && [ "$FORCE_ACTIVE" = "1" ] && [ $((now - LAST_HB)) -ge "$HEARTBEAT_SEC" ]; then
     LAST_HB=$now
     uv=$(cat "$PS/usb/voltage_now" 2>/dev/null)
     ui=$(cat "$PS/usb/current_now" 2>/dev/null)

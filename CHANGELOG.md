@@ -1,4 +1,14 @@
-# v1.3.1
+# v1.3.2
+
+Event-driven logging; control fallback loops remain.
+
+- Removed the periodic `perfboostd` heartbeat log (was about every 30 seconds).
+- `chargeboostd` heartbeat is now opt-in debugging only: `HEARTBEAT_SEC=0` by default; positive values (minimum 5 seconds) are honored only if explicitly set.
+- Logs now record only real events: startup/stop, config reload, charge/bypass/safety state transitions, actual cooling-state corrections (aggregated to at most one line per ~60 seconds), dynamic `peak_profile` wall resets and errors. No periodic status heartbeat, no logcat writes.
+- Log rotation is triggered by event writes (128KB -> last 200 lines), so long uptime stays bounded without heartbeat lines.
+- Runtime control loops stay resident (1s charge loop, 0.2s performance fallback); thermal/charging behavior otherwise unchanged.
+
+## v1.3.1
 
 Documentation update only — runtime logic is unchanged from v1.3.0.
 
@@ -36,3 +46,7 @@ Documentation update only — runtime logic is unchanged from v1.3.0.
 ## v1.3.1 中文说明
 
 本次仅更新文档，运行逻辑与 v1.3.0 相同：默认英文 README、简体中文 `README.zh-CN.md`，页首可切换语言；发布包内同时包含两份文档。
+
+## v1.3.2 中文说明
+
+日志改为事件触发：`perfboostd` 每30秒 heartbeat 已删除；`chargeboostd` 默认 `HEARTBEAT_SEC=0` 不再写充电心跳（仅手动设 >0 调试时才启用）。常驻轮询仍保留做控制兜底，但只在启动/停止、状态变化、配置重载、实际校正/错误时写日志。

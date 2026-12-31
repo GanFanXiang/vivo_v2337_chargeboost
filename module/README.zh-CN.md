@@ -3,7 +3,7 @@
 [English (default)](README.md) | **简体中文**
 
 **作者：FuXiang　二改ExtremeGT**
-版本：v1.3.1　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172
+版本：v1.3.2　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172
 
 开源仓库：<https://github.com/GanFanXiang/vivo_v2337_chargeboost>　·　许可证：[GPL-3.0-only](LICENSE)
 
@@ -114,6 +114,14 @@ dumpsys thermalservice | grep -E 'IsStatusOverride|Thermal Status:'
 
 正常时 `Thermal Status: 0`、`IsStatusOverride: true`；停止守护进程或卸载模块时会自动 `cmd thermalservice reset` 交还原厂温控状态（其他冷却状态由厂商 thermal-engine 自行重新限流）。
 
+## 日志（v1.3.2 起事件触发）
+
+两个守护进程仍为常驻轮询控制兜底（厂商会异步重写冷却状态，充电状态也需要持续做安全判断），但**不再周期刷心跳日志**。
+
+* `chargeboost.log` 只在启动/停止、配置重载、充电状态切换（`ARM` / `UPDATE` / `release` / 旁路 / 安全兜底）、可选调试心跳和错误时写入。空闲时不写，不会每轮轮询写一行。
+* `perfboost.log` 只在启动/停止、ThermalService override 成功/重试、实际发生冷却状态校正（最多约每 60 秒汇总为一行）、动态 `peak_profile` 墙被压回和错误时写入。v1.3.2 已删除原每约 30 秒一次的周期 heartbeat。
+* 两份日志超过 128KB 时轮转为最后 200 行（轮转改为在事件写入时触发）；模块不往 Android logcat 写任何内容。
+
 ## 保留的安全边界
 
 * **没有伪造任何温度读数**，电池/主板 NTC 等仍真实上报。
@@ -135,7 +143,7 @@ dumpsys thermalservice | grep -E 'IsStatusOverride|Thermal Status:'
 * `ALLOWED_TYPES="PD_PPS"`：只对原装充电器这个 USB 识别类型生效，电脑 SDP 不接管
 * `BYPASS_MODE=off`：游戏旁路三态 `off / on / auto`
 * `SAFETY_TEMP_C=48` / `SAFETY_RESUME_C=44`：真实电池温度兜底（WebUI 可调；`SAFETY_TEMP_C=0` 关闭兜底，不建议；默认仅作保守起点）
-* `HEARTBEAT_SEC=60`：充电时状态日志心跳间隔
+* `HEARTBEAT_SEC=0`：可选的充电周期日志间隔；默认 0 关闭，只写事件日志（见下方“日志”）。仅排错时设为 >0 的秒数（最小 5）。
 
 ## 安装 / 更新
 
@@ -180,6 +188,7 @@ sh /data/adb/modules/vivo_v2337_chargeboost/bin/chargeboostctl.sh enable
 
 ## 更新记录
 
+* v1.3.2：日志改为事件触发。删除 `perfboostd` 的周期 heartbeat，`chargeboostd` 心跳改为可选调试项（默认 `HEARTBEAT_SEC=0` 关闭）；只在启动/停止、配置重载、状态切换、实际校正、动态墙重置和错误时写日志；冷却状态校正日志最多约每 60 秒汇总一行。控制循环仍保留作为兜底，充电/温控逻辑其他不变；日志轮转改为在日志写入时触发。
 * v1.3.1：项目文档双语化——默认 [README.md](README.md) 为英文，简体中文为 `README.zh-CN.md`，两页顶部都提供 `English (default) | 简体中文` 切换；模块包内同步收录两份文档。运行逻辑无改动。
 * v1.3.0：新增**性能去温控**（`bin/perfboostd.sh`，刷入即启用，无开关）：持续解除 CPU/GPU/DDR/UFS/display-fps 性能冷却状态、修正 GPU `thermal_pwrlevel=0`、Android ThermalService 状态锁 0、自动压回 vivo 动态 `peak_profile` 墙；保留充电与电池安全兜底。校正引用：同时注明**原版 Extreme GT（嘟嘟ski & SCENE）** 与 vivo 参考实现 `helloklf/extreme_gt_vivo`。
 * v1.2.0：全新简洁卡片式 WebUI；新增深色/浅色双主题并默认跟随系统，右上角可切换 自动/浅色/深色；新增游戏旁路供电三态开关（关闭/开启/自动）；`auto` 自动识别系统游戏模式并启用 vivo 原生直驱，旁路生效时自动释放强制大电流；WebUI 显示旁路/game flag/原生 director 状态；安全兜底改为可调并实时读取本机电池循环/SOH 给参考建议（因机而异，不再写死电池状态）。

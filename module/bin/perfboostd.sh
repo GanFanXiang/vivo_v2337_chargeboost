@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # vivo X Fold3 Pro (V2337A) performance thermal-control bypass daemon.
 # Author: FuXiang / 二改ExtremeGT
-# Version: v1.3.1
+# Version: v1.3.2 (event-only logging)
 #
 # Always enabled after the module is installed (no user switch).
 #
@@ -34,11 +34,13 @@ PERF_COUNT=0
 OVERRIDE_OK=0
 CLEANED=0
 FIXED_TOTAL=0
-LAST_FIX_TICK=-100
+FIX_PENDING=0
+LAST_FIX_TICK=-10000
 TICK=0
 
 log() {
   printf '%s %s\n' "$(date '+%m-%d %H:%M:%S')" "$*" >> "$LOG"
+  rotate_log
 }
 
 rotate_log() {
@@ -88,7 +90,7 @@ trap 'cleanup; exit 0' INT TERM HUP
 echo $$ > "$PIDFILE"
 rotate_log
 detect_perf_cdevs
-log "v1.3.1 perfboost started: always-on performance de-thermal; cdevs=${PERF_COUNT} [$PERF_NAMES]"
+log "v1.3.2 perfboost started: always-on performance de-thermal; cdevs=${PERF_COUNT} [$PERF_NAMES]"
 
 if set_thermal_override; then
   OVERRIDE_OK=1
@@ -133,10 +135,14 @@ while :; do
 
   if [ "$fixed_now" -gt 0 ]; then
     FIXED_TOTAL=$((FIXED_TOTAL+fixed_now))
-    if [ $((TICK - LAST_FIX_TICK)) -ge 10 ]; then
-      log "released $fixed_now performance cooling state(s) (total=$FIXED_TOTAL)"
-      LAST_FIX_TICK=$TICK
-    fi
+    FIX_PENDING=$((FIX_PENDING+fixed_now))
+  fi
+  # Event log for real corrections, rate-limited to one line per ~60 seconds.
+  # First correction is logged immediately; later fixes are aggregated.
+  if [ "$FIX_PENDING" -gt 0 ] && [ $((TICK - LAST_FIX_TICK)) -ge 300 ]; then
+    log "released $FIX_PENDING performance cooling state(s) (total=$FIXED_TOTAL)"
+    FIX_PENDING=0
+    LAST_FIX_TICK=$TICK
   fi
 
   # Android framework thermal status: lock to 0; retry until the service is up.
@@ -162,12 +168,6 @@ while :; do
         fi
         ;;
     esac
-  fi
-
-  # Small heartbeat; full proof stays in tests, not in a ballooning log.
-  if [ $((TICK % 150)) -eq 0 ]; then
-    log "heartbeat always-on cdevs=$PERF_COUNT cooling_fixed_total=$FIXED_TOTAL thermal_override=$OVERRIDE_OK"
-    rotate_log
   fi
 
   sleep "$INTERVAL"

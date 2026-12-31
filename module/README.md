@@ -3,7 +3,7 @@
 **English (default) | [简体中文](README.zh-CN.md)**
 
 **Author: FuXiang · 二改ExtremeGT (modified from ExtremeGT)**
-Version: v1.3.1 · Tested on: OriginOS 7 / Android 17 / kernel 6.1.172
+Version: v1.3.2 · Tested on: OriginOS 7 / Android 17 / kernel 6.1.172
 
 Source: <https://github.com/GanFanXiang/vivo_v2337_chargeboost> · License: [GPL-3.0-only](LICENSE)
 
@@ -113,6 +113,14 @@ dumpsys thermalservice | grep -E 'IsStatusOverride|Thermal Status:'
 
 When healthy: `Thermal Status: 0` and `IsStatusOverride: true`. Stopping the daemon or uninstalling the module automatically runs `cmd thermalservice reset` to return thermal control to the stock stack (the vendor thermal-engine reapplies its other cooling states on its own).
 
+## Logging (event-driven since v1.3.2)
+
+Both daemons remain resident as the control fallback (the vendor rewrites cooling states asynchronously and charging state must be checked for safety), but they no longer flood the logs with periodic heartbeats.
+
+* `chargeboost.log` is written only on startup/stop, config reload, charge state transitions (`ARM` / `UPDATE` / `release` / bypass / safety lock), optional debug heartbeat and errors. It is silent while idle and does not write one line per polling iteration.
+* `perfboost.log` is written only on startup/stop, ThermalService override success/retry, actual cooling-state corrections (aggregated to at most one line per ~60 seconds), dynamic `peak_profile` wall resets and errors. The old periodic heartbeat was removed in v1.3.2.
+* Both logs rotate at 128KB to the last 200 lines (rotation is now triggered by an event write); the module writes nothing to Android logcat.
+
 ## Safety boundaries that remain
 
 * **No temperature reading is spoofed**; battery/mainboard NTCs still report real values.
@@ -134,7 +142,7 @@ When healthy: `Thermal Status: 0` and `IsStatusOverride: true`. Stopping the dae
 * `ALLOWED_TYPES="PD_PPS"`: only acts on this USB type reported for the stock charger; a computer SDP is ignored
 * `BYPASS_MODE=off`: game bypass tri-state `off / on / auto`
 * `SAFETY_TEMP_C=48` / `SAFETY_RESUME_C=44`: real battery temperature cutoff (adjustable in WebUI; `SAFETY_TEMP_C=0` disables the cutoff — not recommended; defaults are only a conservative start)
-* `HEARTBEAT_SEC=60`: charge status heartbeat log interval
+* `HEARTBEAT_SEC=0`: optional periodic charge log interval. Default 0 = off, logs are event-only (see Logging below). Set a positive value (minimum 5 seconds) only while debugging.
 
 ## Install / update
 
@@ -179,6 +187,7 @@ The force override only exists while the module runs; the kernel debugfs state i
 
 ## Changelog
 
+* v1.3.2: Logging is now event-driven. Removed the periodic `perfboostd` heartbeat and made the `chargeboostd` heartbeat opt-in/debug-only (`HEARTBEAT_SEC=0` default). Logs record only startup/stop, config reload, state transitions, actual corrections, wall resets and errors; cooling corrections are aggregated to at most one line per ~60 seconds. Control loops stay resident as fallback; thermal/charging logic is otherwise unchanged. Log rotation now runs on log writes.
 * v1.3.1: Documentation is now bilingual — English `README.md` is the default, Simplified Chinese lives in `README.zh-CN.md`; both have an `English (default) | 简体中文` switch. No runtime/thermal logic changes.
 * v1.3.0: Added **performance thermal bypass** (`bin/perfboostd.sh`, always on after flashing, no switch): continuously releases CPU/GPU/DDR/UFS/display-fps performance cooling states, keeps GPU `thermal_pwrlevel=0`, locks Android ThermalService status to 0, pushes vivo's dynamic `peak_profile` wall back to 0; charging and battery safety cutoffs remain. Attribution corrected: both **original Extreme GT (嘟嘟ski & SCENE)** and the vivo reference implementation `helloklf/extreme_gt_vivo` are credited.
 * v1.2.0: New clean card-style WebUI; Dark/Light themes with system-follow default, top-right cycle Auto/Light/Dark; game bypass charging tri-state (Off/On/Auto); `auto` detects system game mode and enables vivo native direct-drive; bypass releases forced high current; WebUI shows bypass/game flag/native director state; safety cutoff is adjustable and reads real-time device cycle/SOH for reference advice (device-specific, no longer hard-coded battery state).

@@ -1,4 +1,12 @@
-# v1.3.0
+# v1.3.1
+
+Documentation update only — runtime logic is unchanged from v1.3.0.
+
+- The project README now defaults to **English** (`README.md`); **Simplified Chinese** is available in `README.zh-CN.md`. Both pages have an `English (default) | 简体中文` language switch at the top.
+- The module ZIP now bundles both language versions (`README.md` and `README.zh-CN.md`).
+- Original Extreme GT (嘟嘟ski & SCENE) and the vivo reference `helloklf/extreme_gt_vivo` remain credited separately; all v1.3.0 performance thermal-bypass and charging features are unchanged.
+
+## v1.3.0
 
 作者：FuXiang · 二改ExtremeGT · 仅适配 vivo X Fold3 Pro（V2337A）
 
@@ -24,3 +32,7 @@
 - 实测：原装充电器输入稳定约 54W / 电池侧约 50W；自动档跨越电量阶段时按预期切换；旁路三态与退出自动复位均验证通过。
 
 更早版本：v1.1.0（WebUI 手动/自动档位）、v1.0.0（固定 6000mA 初版）。
+
+## v1.3.1 中文说明
+
+本次仅更新文档，运行逻辑与 v1.3.0 相同：默认英文 README、简体中文 `README.zh-CN.md`，页首可切换语言；发布包内同时包含两份文档。

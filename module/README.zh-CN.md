@@ -3,7 +3,7 @@
 [English (default)](README.md) | **简体中文**
 
 **作者：FuXiang　二改ExtremeGT**
-版本：v1.3.2　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172
+版本：v1.4.0　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172
 
 开源仓库：<https://github.com/GanFanXiang/vivo_v2337_chargeboost>　·　许可证：[GPL-3.0-only](LICENSE)
 
@@ -35,12 +35,24 @@
 界面使用简洁卡片式布局，提供 **深色 / 浅色两套主题**，默认跟随系统深浅色（`prefers-color-scheme`）；
 右上角主题按钮可循环切换「自动 → 浅色 → 深色」，选择保存在 WebUI 的 `localStorage`（键 `cb_theme`）。
 
+**v1.4.0 加载加固（针对偶发白屏/白闪）：** 完整 CSS 已内联进 `index.html`，首屏不再等待外部样式表（`style.css` 保留为可编辑源文件）；在布局前就给根画布设置深/浅色主题底色；移除 Android WebView 上容易出问题的 `background-attachment:fixed`；初始化异常会在顶部横幅显示错误信息，不再无声白屏。
+
 ### 实时状态
 
 * USB 输入功率、电池侧功率、输入电压/电流
 * 当前电量、电池温度、主板温度、生效限流者与原厂 `USER_FCC`
 * 守护进程状态：强制快充中 / 待命 / 高温保护 / 已关闭接管
 * 可一键开关“强制接管充电电流”（`ENABLE`），关闭即恢复原厂温控，无需卸载
+
+### 本次充电统计（v1.4.0）
+
+新增 **「本次充电」** 卡片，自动统计当前这次充电：拔线后保留最近一次完整记录，下次重新充电会自动开始新记录。
+
+* 充电用时、起止时间、采样次数、充电器识别类型。
+* **时间加权平均输入功率**（USB 口）与平均电池侧功率。
+* **峰值输入功率**与电池侧峰值，并记录峰值出现时刻、当时电量和电池温度。
+* 电池侧充入能量（Wh）、输入侧能量（Wh）、估算净充入电量（mAh）、开始→结束/当前的电量变化。
+* 会话在“真实充电器（非 SDP）在线且 Charging，或旁路充电生效”时开始，电脑 SDP 调试连接不计入；同一充电器的状态短暂抖动（例如原厂 50% 内阻脉冲停充）≤5 秒不会切断会话，真正拔线则立即结束。统计数据持久化，守护重启不丢。功率约每秒采样一次，平均按全程时间加权；能量与净充入电量由实时读数积分估算，不是库仑计校准值。旁路时电池侧可能接近 0，而输入侧仍统计给系统供电的功率。
 
 ### 手动档位 + 自定义
 
@@ -190,6 +202,7 @@ sh /data/adb/modules/vivo_v2337_chargeboost/bin/chargeboostctl.sh enable
 
 > 从 v1.3.2 起，每个版本的更新日志同时提供简体中文与 English。
 
+* v1.4.0：新增「本次充电」统计卡片：用时、USB 输入与电池侧时间加权平均功率、峰值及峰值时刻/电量/温度、电池侧与输入能量（Wh）、估算净充入电量（mAh）、电量变化与采样数；拔线后保留最近一次会话，守护重启不丢。WebUI 加载加固：CSS 内联进 HTML、布局前绘制主题根基色、移除 `background-attachment:fixed`、初始化异常显示顶部提示。 / Added the "This charge" statistics card (duration, time-weighted average USB/battery power, peak with time/SOC/temp, input and battery-side energy Wh, estimated net charge mAh, SOC change, sample count; last session retained and persisted across restarts) and WebUI loading hardening (inlined CSS, themed root background before layout, removed fixed background attachment, setup-error banner).
 * v1.3.2：修复已知问题。 / Fixed known issues.
 * v1.3.1：项目文档双语化——默认 [README.md](README.md) 为英文，简体中文为 `README.zh-CN.md`，两页顶部都提供 `English (default) | 简体中文` 切换；模块包内同步收录两份文档。运行逻辑无改动。
 * v1.3.0：新增**性能去温控**（`bin/perfboostd.sh`，刷入即启用，无开关）：持续解除 CPU/GPU/DDR/UFS/display-fps 性能冷却状态、修正 GPU `thermal_pwrlevel=0`、Android ThermalService 状态锁 0、自动压回 vivo 动态 `peak_profile` 墙；保留充电与电池安全兜底。校正引用：同时注明**原版 Extreme GT（嘟嘟ski & SCENE）** 与 vivo 参考实现 `helloklf/extreme_gt_vivo`。

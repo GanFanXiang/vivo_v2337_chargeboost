@@ -3,7 +3,7 @@
 **English (default) | [简体中文](README.zh-CN.md)**
 
 **Author: FuXiang · 二改ExtremeGT (modified from ExtremeGT)**
-Version: v1.3.2 · Tested on: OriginOS 7 / Android 17 / kernel 6.1.172
+Version: v1.4.0 · Tested on: OriginOS 7 / Android 17 / kernel 6.1.172
 
 Source: <https://github.com/GanFanXiang/vivo_v2337_chargeboost> · License: [GPL-3.0-only](LICENSE)
 
@@ -34,12 +34,24 @@ After updating the module and completing a soft reboot (or re-loading the Kernel
 
 The interface uses a clean card layout with **dark and light themes**, following the system theme by default (`prefers-color-scheme`). The top-right theme button cycles **Auto → Light → Dark**; the choice is stored in WebUI `localStorage` (key `cb_theme`).
 
+**v1.4.0 loading hardening:** the full CSS is inlined into `index.html` so first paint no longer waits for an external stylesheet (`style.css` stays as the editable source); the root canvas gets a themed dark/light background before layout; the WebView-risky `background-attachment:fixed` was removed; and initialization errors are shown in the banner instead of failing silently.
+
 ### Live status
 
 * USB input power, battery-side power, input voltage/current
 * Current battery level, battery temperature, mainboard temperature, active limiter and stock `USER_FCC`
 * Daemon state: forcing fast charge / standby / high-temperature protection / override disabled
 * One-tap switch for **take over charging current** (`ENABLE`); off restores stock thermal control without uninstalling
+
+### Current charging statistics (v1.4.0)
+
+The new **“This charge”** card measures the current charging session automatically. After unplugging it keeps the most recently completed session; the next charging session starts a fresh record.
+
+* Duration, start/end clock time, sample count and charger USB type.
+* Time-weighted **average USB-input power** and **average battery-side power**.
+* **Peak USB-input power** and peak battery-side power, plus the time, battery level and battery temperature recorded when the input peak occurred.
+* Energy delivered to the battery (Wh), USB-input energy (Wh), estimated net charge into the battery (mAh), and SOC change from start → end/current.
+* A session starts when a real charger (non-SDP USB type) is online and charging, or when bypass charging is active; PC SDP debugging connections are ignored. A same-charger status blink of up to 5 seconds (for example the stock 50% resistance-pulse pause) does not split a session; a real unplug ends it immediately. Counters persist across daemon restarts. Power is sampled about once per second; averages are time-weighted, while energy and net charge are integrated estimates from live readings (not coulomb-meter-calibrated values). During bypass the battery side can be near zero while USB input still measures the power supplied to the system.
 
 ### Manual levels + custom current
 
@@ -189,6 +201,7 @@ The force override only exists while the module runs; the kernel debugfs state i
 
 > From v1.3.2 onward, every changelog entry is provided in both Simplified Chinese and English.
 
+* v1.4.0: Added the “This charge” statistics card: duration, time-weighted average USB/battery-side power, peak power with time/SOC/temperature, battery-side and input energy (Wh), estimated net charge (mAh), SOC change and sample count; last session is retained after unplug and persists across daemon restarts. WebUI loading hardening: CSS inlined into HTML, themed root background painted before layout, removed `background-attachment:fixed`, and setup errors shown in a banner. / 新增「本次充电」统计卡片：用时、USB 输入与电池侧时间加权平均功率、峰值及峰值时刻/电量/温度、电池侧与输入能量（Wh）、估算净充入电量（mAh）、电量变化与采样数；拔线后保留最近一次会话，重启守护不丢；WebUI 加载加固：CSS 内联进 HTML、布局前先绘制主题根底色、移除 `background-attachment:fixed`、初始化异常显示提示。
 * v1.3.2: Fixed known issues. / 修复已知问题。
 * v1.3.1: Documentation is now bilingual — English `README.md` is the default, Simplified Chinese lives in `README.zh-CN.md`; both have an `English (default) | 简体中文` switch. No runtime/thermal logic changes.
 * v1.3.0: Added **performance thermal bypass** (`bin/perfboostd.sh`, always on after flashing, no switch): continuously releases CPU/GPU/DDR/UFS/display-fps performance cooling states, keeps GPU `thermal_pwrlevel=0`, locks Android ThermalService status to 0, pushes vivo's dynamic `peak_profile` wall back to 0; charging and battery safety cutoffs remain. Attribution corrected: both **original Extreme GT (嘟嘟ski & SCENE)** and the vivo reference implementation `helloklf/extreme_gt_vivo` are credited.

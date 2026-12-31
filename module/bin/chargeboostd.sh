@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # vivo X Fold3 Pro (V2337A) charge-boost daemon.
 # Author: FuXiang / 二改ExtremeGT
-# Version: v1.3.2 (event-only logging; performance de-thermal is bin/perfboostd.sh)
+# Version: v1.4.0 (charging session statistics; event-only logging)
 #
 # Proven mechanism on V2337A (OriginOS 7 / kernel 6.1.172):
 #   /sys/kernel/debug/pmic-votable/DCHG_FCC/force_val    <- target battery current (mA)
@@ -35,6 +35,7 @@ is_uint() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; return 0; }
 LOG=${CB_LOG:-$MODDIR/chargeboost.log}
 PIDFILE="$MODDIR/chargeboost.pid"
 STATE_FILE="$MODDIR/chargeboost.state"
+SESSION_FILE="$MODDIR/charge_session.state"
 PS=/sys/class/power_supply
 C=/sys/class/cms_class
 DBG_ROOT=${CB_DEBUGFS:-/sys/kernel/debug}
@@ -50,6 +51,31 @@ LAST_BYPASS_ERR=""
 LAST_GAME_POLL=0
 LAST_GAME_STATE="0"
 LAST_CONFIG_SIG=""
+
+# -------- charging-session statistics (persisted across daemon restarts) --------
+# All SESS_* vars below are also the on-disk keys (root-only module dir).
+SESS_STATUS=none
+SESS_START_TS=0
+SESS_END_TS=0
+SESS_UPDATED_TS=0
+SESS_SAMPLES=0
+SESS_DURATION_S=0
+SESS_SOC_START=0
+SESS_SOC_LAST=0
+SESS_TYPE=""
+SESS_USB_ENERGY_MWS=0
+SESS_BAT_ENERGY_MWS=0
+SESS_CHARGE_MAS=0
+SESS_PIN_PEAK_MW=0
+SESS_PBAT_PEAK_MW=0
+SESS_PEAK_SOC=0
+SESS_PEAK_BTEMP=0
+SESS_PEAK_TS=0
+SESS_LAST_TS=0
+SESS_LAST_PIN_MW=0
+SESS_LAST_PBAT_MW=0
+SESS_LAST_BI_UA=0
+SESS_IDLE_TICKS=0
 
 log() { printf '%s %s\n' "$(date '+%m-%d %H:%M:%S')" "$*" >> "$LOG"; rotate_log; }
 
@@ -178,6 +204,186 @@ release_override() {
   APPLIED_MA=""
 }
 
+load_session() {
+  if [ -f "$SESSION_FILE" ]; then
+    # This file is written only by this daemon in the root module directory.
+    . "$SESSION_FILE" 2>/dev/null || true
+  fi
+  case "$SESS_STATUS" in active|ended) ;; *) SESS_STATUS=none ;; esac
+  for v in SESS_START_TS SESS_END_TS SESS_UPDATED_TS SESS_SAMPLES SESS_DURATION_S SESS_SOC_START SESS_SOC_LAST \
+           SESS_USB_ENERGY_MWS SESS_BAT_ENERGY_MWS SESS_CHARGE_MAS SESS_PIN_PEAK_MW SESS_PBAT_PEAK_MW \
+           SESS_PEAK_SOC SESS_PEAK_BTEMP SESS_PEAK_TS SESS_LAST_TS SESS_LAST_PIN_MW SESS_LAST_PBAT_MW SESS_IDLE_TICKS; do
+    eval "is_uint \"\$$v\" || $v=0"
+  done
+  case "$SESS_LAST_BI_UA" in ''|*[!0-9-]*) SESS_LAST_BI_UA=0 ;; esac
+}
+
+save_session() {
+  {
+    printf 'SESS_STATUS=%s\n' "$SESS_STATUS"
+    printf 'SESS_START_TS=%s\n' "$SESS_START_TS"
+    printf 'SESS_END_TS=%s\n' "$SESS_END_TS"
+    printf 'SESS_UPDATED_TS=%s\n' "$SESS_UPDATED_TS"
+    printf 'SESS_SAMPLES=%s\n' "$SESS_SAMPLES"
+    printf 'SESS_DURATION_S=%s\n' "$SESS_DURATION_S"
+    printf 'SESS_SOC_START=%s\n' "$SESS_SOC_START"
+    printf 'SESS_SOC_LAST=%s\n' "$SESS_SOC_LAST"
+    printf 'SESS_TYPE=%s\n' "$SESS_TYPE"
+    printf 'SESS_USB_ENERGY_MWS=%s\n' "$SESS_USB_ENERGY_MWS"
+    printf 'SESS_BAT_ENERGY_MWS=%s\n' "$SESS_BAT_ENERGY_MWS"
+    printf 'SESS_CHARGE_MAS=%s\n' "$SESS_CHARGE_MAS"
+    printf 'SESS_PIN_PEAK_MW=%s\n' "$SESS_PIN_PEAK_MW"
+    printf 'SESS_PBAT_PEAK_MW=%s\n' "$SESS_PBAT_PEAK_MW"
+    printf 'SESS_PEAK_SOC=%s\n' "$SESS_PEAK_SOC"
+    printf 'SESS_PEAK_BTEMP=%s\n' "$SESS_PEAK_BTEMP"
+    printf 'SESS_PEAK_TS=%s\n' "$SESS_PEAK_TS"
+    printf 'SESS_LAST_TS=%s\n' "$SESS_LAST_TS"
+    printf 'SESS_LAST_PIN_MW=%s\n' "$SESS_LAST_PIN_MW"
+    printf 'SESS_LAST_PBAT_MW=%s\n' "$SESS_LAST_PBAT_MW"
+    printf 'SESS_LAST_BI_UA=%s\n' "$SESS_LAST_BI_UA"
+    printf 'SESS_IDLE_TICKS=%s\n' "$SESS_IDLE_TICKS"
+  } > "$SESSION_FILE.tmp" 2>/dev/null && mv "$SESSION_FILE.tmp" "$SESSION_FILE" 2>/dev/null
+  chmod 644 "$SESSION_FILE" 2>/dev/null
+}
+
+# Called once per charge loop with the current epoch seconds. Samples real power,
+# integrates USB-input and battery-side energy, and persists a single "current or
+# most recent" charging session. PC SDP connections are deliberately ignored.
+session_tick() {
+  _now="$1"
+  s_online=$(cat "$PS/usb/online" 2>/dev/null)
+  s_bstatus=$(cat "$PS/battery/status" 2>/dev/null)
+  s_rtype=$(cat /sys/class/qcom-battery/usb_real_type 2>/dev/null)
+  s_bypass=$(cat "$C/game_bypass_charge_flag" 2>/dev/null)
+  s_active=0
+  if [ "$s_online" = "1" ]; then
+    case "$s_rtype" in
+      SDP|Unknown|'') ;;
+      *)
+        if [ "$s_bstatus" = "Charging" ] || [ "$s_bypass" = "1" ]; then s_active=1; fi
+        ;;
+    esac
+  fi
+
+  if [ "$s_active" = "1" ]; then
+    s_soc=$(cat "$PS/battery/capacity" 2>/dev/null); is_uint "$s_soc" || s_soc=0
+    s_btemp=$(cat "$C/main_batt_temp" 2>/dev/null); is_uint "$s_btemp" || s_btemp=0
+    s_uv=$(cat "$PS/usb/voltage_now" 2>/dev/null); is_uint "$s_uv" || s_uv=0
+    s_ui=$(cat "$PS/usb/current_now" 2>/dev/null); is_uint "$s_ui" || s_ui=0
+    s_bv=$(cat "$PS/battery/voltage_now" 2>/dev/null); is_uint "$s_bv" || s_bv=0
+    s_bi=$(cat "$PS/battery/current_now" 2>/dev/null)
+    case "$s_bi" in ''|*[!0-9-]*) s_bi=0 ;; esac
+    s_pin=$(((s_uv / 1000) * (s_ui / 1000) / 1000))
+    s_pbat=$((-(s_bi / 1000) * (s_bv / 1000) / 1000))
+    [ "$s_pin" -lt 0 ] && s_pin=0
+    [ "$s_pbat" -lt 0 ] && s_pbat=0
+
+    if [ "$SESS_STATUS" != "active" ]; then
+      SESS_STATUS=active
+      SESS_START_TS=$_now
+      SESS_END_TS=0
+      SESS_UPDATED_TS=$_now
+      SESS_SAMPLES=1
+      SESS_DURATION_S=0
+      SESS_SOC_START=$s_soc
+      SESS_SOC_LAST=$s_soc
+      SESS_TYPE=$s_rtype
+      SESS_USB_ENERGY_MWS=0
+      SESS_BAT_ENERGY_MWS=0
+      SESS_CHARGE_MAS=0
+      SESS_PIN_PEAK_MW=$s_pin
+      SESS_PBAT_PEAK_MW=$s_pbat
+      SESS_PEAK_SOC=$s_soc
+      SESS_PEAK_BTEMP=$s_btemp
+      SESS_PEAK_TS=$_now
+      SESS_LAST_TS=$_now
+      SESS_LAST_PIN_MW=$s_pin
+      SESS_LAST_PBAT_MW=$s_pbat
+      SESS_LAST_BI_UA=$s_bi
+      SESS_IDLE_TICKS=0
+      save_session
+      log "charge session started: soc=${s_soc}% type=${s_rtype} pin=${s_pin}mW pbat=${s_pbat}mW"
+    else
+      SESS_DURATION_S=$((_now - SESS_START_TS))
+      s_dt=$((_now - SESS_LAST_TS))
+      # Integrate over time using the previous sample for the interval that just
+      # elapsed. Gaps >30s (daemon stopped/suspended) are not counted as energy.
+      if [ "$s_dt" -gt 0 ] && [ "$s_dt" -le 30 ]; then
+        SESS_USB_ENERGY_MWS=$((SESS_USB_ENERGY_MWS + SESS_LAST_PIN_MW * s_dt))
+        SESS_BAT_ENERGY_MWS=$((SESS_BAT_ENERGY_MWS + SESS_LAST_PBAT_MW * s_dt))
+        if [ "$SESS_LAST_BI_UA" -lt 0 ]; then
+          SESS_CHARGE_MAS=$((SESS_CHARGE_MAS + (-SESS_LAST_BI_UA / 1000) * s_dt))
+        fi
+      fi
+      s_save=0
+      if [ "$s_pin" -gt "$SESS_PIN_PEAK_MW" ]; then
+        SESS_PIN_PEAK_MW=$s_pin
+        SESS_PEAK_SOC=$s_soc
+        SESS_PEAK_BTEMP=$s_btemp
+        SESS_PEAK_TS=$_now
+        s_save=1
+      fi
+      if [ "$s_pbat" -gt "$SESS_PBAT_PEAK_MW" ]; then SESS_PBAT_PEAK_MW=$s_pbat; s_save=1; fi
+      SESS_SAMPLES=$((SESS_SAMPLES + 1))
+      SESS_SOC_LAST=$s_soc
+      SESS_LAST_TS=$_now
+      SESS_LAST_PIN_MW=$s_pin
+      SESS_LAST_PBAT_MW=$s_pbat
+      SESS_LAST_BI_UA=$s_bi
+      SESS_IDLE_TICKS=0
+      if [ "$s_save" = "1" ] || [ $((_now - SESS_UPDATED_TS)) -ge 2 ]; then
+        SESS_UPDATED_TS=$_now
+        save_session
+      fi
+    fi
+  else
+    if [ "$SESS_STATUS" = "active" ]; then
+      s_dt=$((_now - SESS_LAST_TS))
+      # Same charger still online but status briefly leaves Charging (e.g. the
+      # stock 50% resistance pulse / protocol re-handshake): bridge up to 5s.
+      s_grace=0
+      if [ "$s_online" = "1" ] && [ "$s_rtype" = "$SESS_TYPE" ] && [ "$s_rtype" != "SDP" ] && [ "$s_rtype" != "Unknown" ] && [ -n "$s_rtype" ]; then
+        s_grace=1
+      fi
+      if [ "$s_grace" = "1" ] && [ "$SESS_IDLE_TICKS" -lt 5 ]; then
+        SESS_IDLE_TICKS=$((SESS_IDLE_TICKS + 1))
+        if [ "$s_dt" -gt 0 ] && [ "$s_dt" -le 30 ]; then
+          SESS_USB_ENERGY_MWS=$((SESS_USB_ENERGY_MWS + SESS_LAST_PIN_MW * s_dt))
+          SESS_BAT_ENERGY_MWS=$((SESS_BAT_ENERGY_MWS + SESS_LAST_PBAT_MW * s_dt))
+          if [ "$SESS_LAST_BI_UA" -lt 0 ]; then
+            SESS_CHARGE_MAS=$((SESS_CHARGE_MAS + (-SESS_LAST_BI_UA / 1000) * s_dt))
+          fi
+        fi
+        SESS_DURATION_S=$((_now - SESS_START_TS))
+        SESS_LAST_TS=$_now
+        SESS_UPDATED_TS=$_now
+        save_session
+      else
+        if [ "$s_dt" -gt 0 ] && [ "$s_dt" -le 30 ]; then
+          SESS_USB_ENERGY_MWS=$((SESS_USB_ENERGY_MWS + SESS_LAST_PIN_MW * s_dt))
+          SESS_BAT_ENERGY_MWS=$((SESS_BAT_ENERGY_MWS + SESS_LAST_PBAT_MW * s_dt))
+          if [ "$SESS_LAST_BI_UA" -lt 0 ]; then
+            SESS_CHARGE_MAS=$((SESS_CHARGE_MAS + (-SESS_LAST_BI_UA / 1000) * s_dt))
+          fi
+        fi
+        s_soc=$(cat "$PS/battery/capacity" 2>/dev/null); is_uint "$s_soc" && SESS_SOC_LAST=$s_soc
+        SESS_DURATION_S=$((_now - SESS_START_TS))
+        [ "$SESS_DURATION_S" -lt 1 ] && SESS_DURATION_S=1
+        SESS_END_TS=$_now
+        SESS_STATUS=ended
+        SESS_UPDATED_TS=$_now
+        save_session
+        s_avg_u=$((SESS_USB_ENERGY_MWS / SESS_DURATION_S))
+        s_avg_b=$((SESS_BAT_ENERGY_MWS / SESS_DURATION_S))
+        s_eu=$((SESS_USB_ENERGY_MWS / 3600))
+        s_eb=$((SESS_BAT_ENERGY_MWS / 3600))
+        s_mah=$((SESS_CHARGE_MAS / 3600))
+        log "charge session ended: duration=${SESS_DURATION_S}s soc=${SESS_SOC_START}%->${SESS_SOC_LAST}% avg_in=${s_avg_u}mW peak_in=${SESS_PIN_PEAK_MW}mW avg_bat=${s_avg_b}mW peak_bat=${SESS_PBAT_PEAK_MW}mW energy_in=${s_eu}mWh energy_bat=${s_eb}mWh net_charge=${s_mah}mAh"
+      fi
+    fi
+  fi
+}
+
 cleanup() {
   [ "$CLEANED" = "1" ] && return 0
   CLEANED=1
@@ -225,6 +431,11 @@ if [ "$(cat "$VOTE/force_active" 2>/dev/null)" != "0" ]; then
   log "startup: cleared stale force_active"
 fi
 
+load_session
+if [ "$SESS_STATUS" = "active" ]; then
+  log "charge session resumed across daemon restart (start_ts=$SESS_START_TS samples=$SESS_SAMPLES)"
+fi
+
 while :; do
   now=$(date +%s)
   load_config
@@ -236,6 +447,9 @@ while :; do
     fi
     LAST_CONFIG_SIG=$cfg_sig
   fi
+
+  # Always-on charging statistics (works even while bypass/disabled; no user switch).
+  session_tick "$now"
 
   # -------- native vivo direct/bypass charging: off / on / auto --------
   # Native control: secure settings_battery_charge_director.

@@ -6,7 +6,252 @@
 <meta name="color-scheme" content="dark light">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none';">
 <title>vivo 去温控快充 · FuXiang 二改ExtremeGT</title>
-<link rel="stylesheet" href="style.css">
+<!-- CSS inlined from style.css for reliable single-file WebUI rendering. -->
+<style>
+/* vivo X Fold3 Pro 去温控快充 WebUI · theme tokens (dark default + light) */
+:root{
+  color-scheme:dark;
+  --bg:#0a0f16;
+  --bg-glow1:rgba(61,220,168,.10);
+  --bg-glow2:rgba(110,180,255,.08);
+  --surface:#121a24;
+  --surface-2:#0e151e;
+  --surface-3:#182330;
+  --line:rgba(255,255,255,.075);
+  --line-2:rgba(255,255,255,.14);
+  --text:#eef3f8;
+  --muted:#9aa8ba;
+  --dim:#748398;
+  --accent:#3ddca8;
+  --accent-strong:#1cc491;
+  --accent-ink:#03150f;
+  --accent-soft:rgba(61,220,168,.105);
+  --accent-line:rgba(61,220,168,.35);
+  --blue:#86d6ff;
+  --blue-soft:rgba(134,214,255,.085);
+  --blue-line:rgba(134,214,255,.20);
+  --violet:#c0adff;
+  --violet-soft:rgba(192,173,255,.10);
+  --violet-line:rgba(192,173,255,.24);
+  --warn:#ffc36b;
+  --warn-soft:rgba(255,195,107,.13);
+  --warn-line:rgba(255,195,107,.28);
+  --danger:#ff858c;
+  --danger-soft:rgba(255,133,140,.105);
+  --danger-line:rgba(255,133,140,.28);
+  --input-bg:#0b121b;
+  --input-border:rgba(255,255,255,.11);
+  --track:#263445;
+  --track-knob:#e5edf6;
+  --switch-off:#2a384a;
+  --hero-overlay:radial-gradient(120% 120% at 100% 0%,rgba(61,220,168,.17),transparent 58%),radial-gradient(90% 90% at 0% 100%,rgba(110,180,255,.11),transparent 55%);
+  --hero-border:rgba(255,255,255,.10);
+  --power-gradient:linear-gradient(120deg,#f8fbff 0%,#cdf9e9 55%,#b5e9ff 100%);
+  --toast-bg:#f0f6ff;
+  --toast-text:#08111c;
+  --toast-bad-bg:#ffe2e4;
+  --toast-bad-text:#4a0a10;
+  --shadow:0 18px 44px rgba(0,0,0,.28);
+  --shadow-sm:0 5px 16px rgba(0,0,0,.18);
+  --radius:22px;
+}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --bg:#f3f6f9;
+  --bg-glow1:rgba(11,155,109,.075);
+  --bg-glow2:rgba(37,132,190,.06);
+  --surface:#ffffff;
+  --surface-2:#f5f7fb;
+  --surface-3:#edf2f7;
+  --line:rgba(15,23,42,.075);
+  --line-2:rgba(15,23,42,.14);
+  --text:#0f1a2b;
+  --muted:#5c6c80;
+  --dim:#8291a5;
+  --accent:#0b9b6d;
+  --accent-strong:#07875e;
+  --accent-ink:#ffffff;
+  --accent-soft:rgba(11,155,109,.085);
+  --accent-line:rgba(11,155,109,.34);
+  --blue:#147bb5;
+  --blue-soft:rgba(20,123,181,.075);
+  --blue-line:rgba(20,123,181,.19);
+  --violet:#694bd4;
+  --violet-soft:rgba(105,75,212,.075);
+  --violet-line:rgba(105,75,212,.22);
+  --warn:#9a5a00;
+  --warn-soft:rgba(245,158,11,.13);
+  --warn-line:rgba(245,158,11,.28);
+  --danger:#c22a36;
+  --danger-soft:rgba(220,38,38,.065);
+  --danger-line:rgba(220,38,38,.22);
+  --input-bg:#f7f9fc;
+  --input-border:rgba(15,23,42,.14);
+  --track:#d6dee9;
+  --track-knob:#ffffff;
+  --switch-off:#d4dde8;
+  --hero-overlay:radial-gradient(120% 120% at 100% 0%,rgba(11,155,109,.09),transparent 58%),radial-gradient(90% 90% at 0% 100%,rgba(20,123,181,.07),transparent 55%);
+  --hero-border:rgba(11,155,109,.16);
+  --power-gradient:linear-gradient(120deg,#0f1a2b 0%,#0a7a5c 62%,#147bb5 100%);
+  --toast-bg:#111c2b;
+  --toast-text:#f3f8ff;
+  --toast-bad-bg:#b4232e;
+  --toast-bad-text:#ffffff;
+  --shadow:0 14px 38px rgba(15,23,42,.075);
+  --shadow-sm:0 4px 12px rgba(15,23,42,.055);
+}
+
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+/* Paint the themed canvas before any content/layout is ready: prevents white
+   flashes in Android WebView while a page is being opened or restored. */
+html{background-color:#0a0f16;-webkit-text-size-adjust:100%}
+html[data-theme="light"]{background-color:#f3f6f9}
+body{
+  min-height:100vh;background:var(--bg);color:var(--text);
+  font-family:system-ui,-apple-system,"HarmonyOS Sans SC","Noto Sans SC","Microsoft YaHei",sans-serif;
+  font-size:15px;line-height:1.5;
+  background-image:radial-gradient(800px 380px at 108% -8%,var(--bg-glow1),transparent 62%),radial-gradient(620px 340px at -12% 20%,var(--bg-glow2),transparent 60%);
+}
+.app{max-width:520px;margin:0 auto;padding:calc(18px + env(safe-area-inset-top)) 15px calc(30px + env(safe-area-inset-bottom))}
+.header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.brand{display:flex;align-items:center;gap:11px;min-width:0}
+.logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(135deg,var(--accent),var(--blue));display:flex;align-items:center;justify-content:center;font-size:23px;color:var(--accent-ink);flex:0 0 auto;box-shadow:0 7px 20px var(--accent-soft)}
+h1{font-size:21px;margin:0;letter-spacing:.2px;font-weight:800}
+.brand p{margin:1px 0 0;font-size:12px;color:var(--muted);white-space:nowrap}
+.head-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.theme-btn,.icon-btn{height:38px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--text);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-family:inherit;box-shadow:var(--shadow-sm)}
+.icon-btn{width:38px;font-size:19px;line-height:1}
+.theme-btn{padding:0 10px;gap:4px;font-size:12px;font-weight:600;white-space:nowrap}
+.theme-btn .ico{font-size:14px;line-height:1}
+.theme-btn:active,.icon-btn:active,.btn:active,.preset:active,.seg-btn:active{transform:scale(.96)}
+.credit{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:0 2px 14px}
+.credit .ver{padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);border:1px solid var(--accent-line);font-variant-numeric:tabular-nums;font-weight:700}
+.credit b{color:var(--text);font-weight:700}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:12px;box-shadow:var(--shadow)}
+.banner{margin-bottom:12px;padding:12px 14px;border-radius:15px;font-size:13px;line-height:1.55;word-break:break-word}
+.banner.error{background:var(--danger-soft);border:1px solid var(--danger-line);color:var(--danger)}
+.banner .strong{font-weight:800;display:block;margin-bottom:2px;color:var(--text)}
+.hero{background-image:var(--hero-overlay);border-color:var(--hero-border);padding-top:15px}
+.hero-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:2px}
+.label{font-size:12px;color:var(--muted);letter-spacing:.2px;font-weight:600}
+.chip{font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--surface-2);color:var(--muted);white-space:nowrap;line-height:1.4}
+.chip.ok{color:var(--accent-ink);background:var(--accent);border-color:transparent}
+.chip.warn{color:var(--warn);background:var(--warn-soft);border-color:var(--warn-line)}
+.chip.off{color:var(--muted);background:var(--surface-2);border-color:var(--line)}
+.chip.bad{color:var(--danger);background:var(--danger-soft);border-color:var(--danger-line)}
+.chip.bypass{color:var(--accent-ink);background:var(--violet);border-color:transparent}
+.chip.wait{color:var(--violet);background:var(--violet-soft);border-color:var(--violet-line)}
+.power{display:flex;align-items:baseline;gap:5px;line-height:1.04;margin-top:2px}
+#pin{font-size:66px;font-weight:800;letter-spacing:-2.2px;font-variant-numeric:tabular-nums;background:var(--power-gradient);-webkit-background-clip:text;background-clip:text;color:transparent}
+.power .unit{font-size:22px;font-weight:700;color:var(--muted)}
+.hero-sub{font-size:13px;color:var(--muted);margin-top:5px;font-variant-numeric:tabular-nums}
+.hero-sub b{color:var(--text)}
+.dotsep{margin:0 5px;color:var(--dim)}
+.mode-note{margin-top:9px;padding:8px 11px;border-radius:11px;background:var(--blue-soft);border:1px solid var(--blue-line);font-size:12.5px;color:var(--text);line-height:1.55}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:13px}
+.session-card .stats{margin-top:0}
+.session-card .stat .v{font-size:17px}
+.session-card .hint{margin-top:8px}
+.stat{background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:10px 12px;min-width:0}
+.stat .k{font-size:11px;color:var(--dim);margin-bottom:1px;font-weight:600}
+.stat .v{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.35}
+.stat .s{font-size:10.5px;color:var(--muted);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.section-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:11px}
+h2{font-size:16px;margin:0;font-weight:800;letter-spacing:.1px}
+.section-head p{margin:3px 0 0;font-size:12px;color:var(--muted);line-height:1.45}
+.mini-badge{font-size:11px;padding:3px 9px;border-radius:999px;border:1px solid var(--line);color:var(--dim);white-space:nowrap;flex:0 0 auto;background:var(--surface-2);font-weight:600}
+.mini-badge.on{color:var(--accent-ink);background:var(--accent);border-color:transparent;font-weight:800}
+.preset-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.preset{position:relative;border:1px solid var(--line);border-radius:15px;background:var(--surface-2);color:var(--text);padding:11px 7px 10px;cursor:pointer;text-align:center;transition:border-color .18s,background .18s,transform .1s;font-family:inherit}
+.preset .big{font-size:18px;font-weight:800;line-height:1.2;font-variant-numeric:tabular-nums}
+.preset .ma{font-size:11px;color:var(--muted);margin-top:2px;font-variant-numeric:tabular-nums}
+.preset .sub{font-size:10px;color:var(--dim);margin-top:4px;line-height:1.25}
+.preset.active{border-color:var(--accent-line);background:var(--accent-soft);box-shadow:0 0 0 1px var(--accent-soft),var(--shadow-sm)}
+.preset.active .big{color:var(--accent)}
+.preset.active .ma{color:var(--text)}
+.preset.active:after{content:'✓';position:absolute;top:6px;right:8px;font-size:11px;color:var(--accent);font-weight:800}
+.custom{margin-top:13px;padding-top:13px;border-top:1px dashed var(--line-2)}
+.custom-head{display:flex;justify-content:space-between;align-items:baseline;font-size:12.5px;color:var(--muted);gap:8px}
+.custom-head b{font-size:17px;color:var(--accent);font-variant-numeric:tabular-nums}
+.custom-head .est{color:var(--muted);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--accent);margin:11px 0 6px;height:28px}
+.custom-row{display:flex;align-items:center;gap:8px}
+.custom-row input[type=number],.field input[type=number]{background:var(--input-bg);border:1px solid var(--input-border);color:var(--text);border-radius:11px;padding:9px 10px;font-size:15px;font-variant-numeric:tabular-nums;outline:none;font-family:inherit}
+.custom-row input[type=number]{width:100px;text-align:right}
+.custom-row input[type=number]:focus,.field input[type=number]:focus{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-soft)}
+.unit-small{font-size:12px;color:var(--muted);margin-right:auto}
+.btn{appearance:none;border:1px solid var(--line-2);border-radius:12px;padding:10px 14px;font-size:13.5px;font-weight:700;color:var(--text);background:var(--surface-2);cursor:pointer;font-family:inherit;white-space:nowrap;transition:transform .1s,opacity .15s}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent;font-weight:800;box-shadow:var(--shadow-sm)}
+.btn.ghost{color:var(--muted);background:transparent;border-style:dashed;font-weight:600}
+.auto-current{margin-bottom:10px;padding:9px 11px;border-radius:11px;background:var(--violet-soft);border:1px solid var(--violet-line);font-size:12.5px;color:var(--text);min-height:38px;line-height:1.55}
+.auto-current b{color:var(--text);font-weight:800}
+.stage-summary{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 10px}
+.stage-summary:empty{display:none}
+.stage-chip{appearance:none;font-family:inherit;font-size:11.5px;font-weight:600;padding:5px 9px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line);color:var(--muted);cursor:pointer;line-height:1.35;font-variant-numeric:tabular-nums;transition:border-color .15s,background .15s,transform .1s}
+.stage-chip:active{transform:scale(.96)}
+.stage-chip b{color:var(--text);font-weight:800}
+.stage-chip.hit{border-color:var(--accent-line);background:var(--accent-soft);color:var(--text)}
+.stage-chip.hit b{color:var(--accent)}
+.stage-row{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap;padding:10px 10px 10px 12px;margin-bottom:8px;border-radius:15px;background:var(--surface-2);border:1px solid var(--line);transition:border-color .18s}
+.stage-row.current-hit{border-color:var(--accent-line);box-shadow:inset 3px 0 0 var(--accent)}
+.stage-range{flex:1 1 96px;min-width:96px;padding-bottom:2px}
+.stage-range .rng{font-size:14.5px;font-weight:800;font-variant-numeric:tabular-nums}
+.stage-range .est{font-size:10.5px;color:var(--dim);margin-top:1px;font-variant-numeric:tabular-nums}
+.stage-fields{display:flex;align-items:flex-end;gap:6px;flex-wrap:wrap}
+.field{display:flex;flex-direction:column;gap:3px;font-size:10px;color:var(--dim);font-weight:600}
+.field input{width:76px;padding:7px 7px;font-size:13.5px;text-align:right}
+.field input:disabled{opacity:.55}
+.del-btn{width:32px;height:34px;border-radius:10px;border:1px solid var(--danger-line);background:var(--danger-soft);color:var(--danger);font-size:15px;cursor:pointer;padding:0;line-height:1;flex:0 0 auto}
+.del-btn:disabled{opacity:.25;border-color:var(--line);background:transparent;color:var(--dim)}
+.auto-actions{display:flex;gap:8px;margin-top:11px;align-items:center;flex-wrap:wrap}
+.auto-actions .btn.primary{flex:1 1 160px}
+.hint{font-size:11px;color:var(--dim);line-height:1.65;margin-top:9px}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-top:10px;padding:4px;border-radius:16px;background:var(--surface-2);border:1px solid var(--line)}
+.seg-btn{appearance:none;border:1px solid transparent;border-radius:12px;background:transparent;color:var(--muted);padding:9px 4px 8px;cursor:pointer;font-family:inherit;text-align:center;transition:background .18s,color .18s,box-shadow .18s,transform .1s}
+.seg-btn b{display:block;font-size:14.5px;font-weight:700}
+.seg-btn small{display:block;font-size:10px;color:var(--dim);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seg-btn.active{background:var(--surface);color:var(--violet);border-color:var(--violet-line);box-shadow:var(--shadow-sm)}
+.seg-btn.active b{color:var(--violet);font-weight:800}
+.seg-btn.active small{color:var(--muted)}
+.bypass-info{margin-top:0;margin-bottom:2px;background:var(--violet-soft);border-color:var(--violet-line);color:var(--text)}
+.battery-info{margin-top:0;margin-bottom:8px;background:var(--accent-soft);border-color:var(--accent-line);color:var(--text)}
+.safety-form{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:end;margin:10px 0 4px}
+.safety-form .field{font-size:11px}
+.safety-form .field input{width:100%;text-align:center;padding:10px;font-size:15px}
+.safety-form .btn{grid-column:1/-1}
+.safety h2{font-size:14.5px;margin-bottom:7px}
+.safety ul{margin:0;padding-left:18px;font-size:12px;color:var(--muted);line-height:1.8}
+.safety li b{color:var(--text)}
+.switch-row{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:11px;padding:12px 13px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line)}
+.switch-row b{display:block;font-size:13.5px;font-weight:700}
+.switch-row small{display:block;font-size:11px;color:var(--muted);margin-top:1px}
+.switch{position:relative;display:inline-block;width:46px;height:27px;flex:0 0 auto}
+.switch input{opacity:0;width:0;height:0;position:absolute}
+.slider{position:absolute;inset:0;border-radius:999px;background:var(--switch-off);transition:.2s;cursor:pointer;border:1px solid var(--line)}
+.slider:before{content:'';position:absolute;height:19px;width:19px;left:3px;top:3px;border-radius:50%;background:var(--track-knob);transition:.2s;box-shadow:0 1px 4px rgba(0,0,0,.2)}
+.switch input:checked + .slider{background:var(--accent);border-color:transparent}
+.switch input:checked + .slider:before{transform:translateX(19px)}
+.footer{font-size:11px;color:var(--dim);text-align:center;line-height:1.75;margin-top:6px;padding:0 4px}
+.footer b{color:var(--muted)}
+details.logbox{margin-top:10px;font-size:11px;color:var(--dim)}
+details.logbox summary{cursor:pointer;user-select:none;outline:none}
+.logline{margin-top:6px;padding:8px 10px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line);color:var(--muted);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:10.5px;word-break:break-all;white-space:pre-wrap}
+#toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translate(-50%,20px);max-width:calc(100vw - 44px);background:var(--toast-bg);color:var(--toast-text);padding:10px 16px;border-radius:13px;font-size:13px;font-weight:600;opacity:0;pointer-events:none;transition:.22s;z-index:99;text-align:center;box-shadow:0 12px 36px rgba(0,0,0,.28)}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#toast.bad{background:var(--toast-bad-bg);color:var(--toast-bad-text)}
+@media (max-width:370px){
+  .app{padding-left:11px;padding-right:11px}
+  #pin{font-size:56px}
+  h1{font-size:19px}
+  .brand p{font-size:11px}
+  .theme-btn{padding:0 8px}
+  .preset .big{font-size:16px}
+  .field input{width:68px}
+}
+
+</style>
 <script>
 (function(){
   var mode = 'auto';
@@ -45,7 +290,7 @@
       <button class="icon-btn" id="refreshBtn" aria-label="刷新" title="刷新状态">⟳</button>
     </div>
   </header>
-<div class="credit"><span class="ver" id="verBadge">v1.3.0</span><span>作者 <b>FuXiang</b> · 二改ExtremeGT</span></div>
+<div class="credit"><span class="ver" id="verBadge">v1.4.0</span><span>作者 <b>FuXiang</b> · 二改ExtremeGT</span></div>
   <div class="banner error" id="bridgeBanner" hidden></div>
 
   <section class="card hero">
@@ -66,6 +311,22 @@
       <span><b>强制接管充电电流</b><small>关闭后释放覆盖，恢复原厂温度降流</small></span>
       <label class="switch"><input type="checkbox" id="enableToggle"><span class="slider"></span></label>
     </div>
+  </section>
+
+  <section class="card session-card" id="sessionCard">
+    <div class="section-head">
+      <div><h2>本次充电</h2><p id="sessionMeta">等待充电器接入…</p></div>
+      <span class="mini-badge" id="sessionBadge">暂无记录</span>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="k">充电用时</div><div class="v" id="sessionDuration">--</div><div class="s" id="sessionSamples">--</div></div>
+      <div class="stat"><div class="k">平均输入功率</div><div class="v" id="sessionAvg">--</div><div class="s" id="sessionAvgSub">电池侧 --</div></div>
+      <div class="stat"><div class="k">峰值输入功率</div><div class="v" id="sessionPeak">--</div><div class="s" id="sessionPeakSub">电池侧峰值 --</div></div>
+      <div class="stat"><div class="k">电池侧充入能量</div><div class="v" id="sessionEnergy">--</div><div class="s" id="sessionEnergySub">净充入约 --</div></div>
+      <div class="stat"><div class="k">电量变化</div><div class="v" id="sessionSoc">--</div><div class="s" id="sessionSocSub">--</div></div>
+      <div class="stat"><div class="k">峰值出现时刻</div><div class="v" id="sessionPeakAt">--</div><div class="s" id="sessionPeakAtSub">--</div></div>
+    </div>
+    <div class="hint" id="sessionHint">正在读取充电统计…</div>
   </section>
 
   <section class="card">
@@ -326,6 +587,22 @@
 
   function fmtW(w){ if (!isFinite(w) || w <= 0) return '0.0'; return w.toFixed(1); }
 
+  function pad2(n){ n = Math.floor(Number(n) || 0); return (n < 10 ? '0' : '') + n; }
+
+  function fmtDuration(sec){
+    sec = Math.max(0, Math.round(Number(sec) || 0));
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return h > 0 ? (h + ':' + pad2(m) + ':' + pad2(s)) : (pad2(m) + ':' + pad2(s));
+  }
+
+  function fmtClock(ts){
+    var t = Number(ts);
+    if (!isFinite(t) || t <= 0) return '--';
+    var d = new Date(t * 1000);
+    if (isNaN(d.getTime())) return '--';
+    return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+  }
+
   function buildPresets(){
     var grid = $('presetGrid');
     grid.innerHTML = '';
@@ -353,7 +630,7 @@
     var pinW = num(s.usb_voltage_uv,0) * num(s.usb_current_ua,0) / 1e12;
     var pbatW = Math.max(0, -(num(s.battery_current_ua,0) * num(s.battery_voltage_uv,0)) / 1e12);
 
-  $('verBadge').textContent = 'v' + (s.version || '1.3.0');
+    $('verBadge').textContent = 'v' + (s.version || '1.4.0');
     $('pin').textContent = fmtW(pinW);
     $('pbat').textContent = fmtW(pbatW);
     $('bus').textContent = (num(s.usb_voltage_uv,0)/1e6).toFixed(2) + ' V × ' + (num(s.usb_current_ua,0)/1e6).toFixed(2) + ' A';
@@ -363,6 +640,7 @@
     $('tempSub').textContent = '兜底 ≥' + s.safety_temp_c + '°C → 原厂';
     $('boardVal').textContent = (num(s.board_temp_tenth,0)/10).toFixed(1) + '°C';
     renderBatterySafety(s);
+    renderSession(s);
 
     var eff = s.effective || '';
     var m = /v=(\d+)/.exec(eff);
@@ -469,6 +747,50 @@
     renderBypass(s, state, bypassActive);
 
     $('lastLog').textContent = s.last_log || '--';
+  }
+
+  function renderSession(s){
+    var st = s.session_state || 'none';
+    var known = st === 'active' || st === 'ended';
+    var badge = $('sessionBadge');
+    badge.className = 'mini-badge';
+    if (st === 'active') { badge.textContent = '充电中'; badge.classList.add('on'); }
+    else if (st === 'ended') { badge.textContent = '已结束'; }
+    else { badge.textContent = '暂无记录'; }
+
+    if (!known) {
+      $('sessionMeta').textContent = '等待充电器接入…';
+      ['sessionDuration','sessionSamples','sessionAvg','sessionAvgSub','sessionPeak','sessionPeakSub','sessionEnergy','sessionEnergySub','sessionSoc','sessionSocSub','sessionPeakAt','sessionPeakAtSub']
+        .forEach(function(id){ $(id).textContent = '--'; });
+      $('sessionHint').textContent = '插入充电器开始充电后自动统计；电脑 SDP 调试连接不计入。';
+      return;
+    }
+
+    var start = num(s.session_start_ts, 0), end = num(s.session_end_ts, 0);
+    var typ = s.session_type ? ' · ' + s.session_type : '';
+    if (st === 'active') $('sessionMeta').textContent = '开始 ' + fmtClock(start) + typ + ' · 进行中';
+    else $('sessionMeta').textContent = fmtClock(start) + ' → ' + fmtClock(end) + typ;
+
+    $('sessionDuration').textContent = fmtDuration(num(s.session_duration_s, 0));
+    $('sessionSamples').textContent = '采样 ' + num(s.session_samples, 0) + ' 次';
+
+    $('sessionAvg').textContent = fmtW(num(s.session_usb_avg_mw, 0) / 1000) + ' W';
+    $('sessionAvgSub').textContent = '电池侧 ' + fmtW(num(s.session_bat_avg_mw, 0) / 1000) + ' W';
+    $('sessionPeak').textContent = fmtW(num(s.session_usb_peak_mw, 0) / 1000) + ' W';
+    $('sessionPeakSub').textContent = '电池侧峰值 ' + fmtW(num(s.session_bat_peak_mw, 0) / 1000) + ' W';
+
+    $('sessionEnergy').textContent = (num(s.session_bat_energy_mwh, 0) / 1000).toFixed(2) + ' Wh';
+    $('sessionEnergySub').textContent = '净充入约 ' + num(s.session_charge_mah, 0) + ' mAh';
+
+    var socStart = num(s.session_soc_start, 0), socEnd = num(s.session_soc_end, 0);
+    $('sessionSoc').textContent = socStart + '% → ' + socEnd + '%';
+    var delta = socEnd - socStart;
+    $('sessionSocSub').textContent = (st === 'active' ? '当前电量 ' : '结束电量 ') + socEnd + '%' + (delta > 0 ? ' · +' + delta + '%' : '');
+
+    $('sessionPeakAt').textContent = fmtClock(s.session_peak_ts);
+    $('sessionPeakAtSub').textContent = '电量 ' + num(s.session_peak_soc, 0) + '% · 电池 ' + (num(s.session_peak_btemp_tenth, 0) / 10).toFixed(1) + '°C';
+    $('sessionHint').textContent = '输入侧能量 ' + (num(s.session_usb_energy_mwh, 0) / 1000).toFixed(2) + ' Wh · 电池侧 ' +
+      (num(s.session_bat_energy_mwh, 0) / 1000).toFixed(2) + ' Wh。平均功率按充电全程时间加权；能量与净充入量由实时读数积分估算，不是库仑计校准值。';
   }
 
   function renderAutoCurrent(s, activeList, activeStage, mode, soc){
@@ -854,8 +1176,17 @@
     }, 1000);
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup);
-  else setup();
+  function boot(){
+    try { setup(); }
+    catch(e) {
+      var msg = '页面初始化失败：' + (e && e.message ? e.message : e);
+      try { setConnected(false, msg); } catch(_e) {}
+      var b = document.getElementById('bridgeBanner');
+      if (b) { b.hidden = false; if (!b.textContent) b.textContent = msg; }
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
 })();
 </script>
 </body>

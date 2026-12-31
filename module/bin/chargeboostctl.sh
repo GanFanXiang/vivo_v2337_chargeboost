@@ -21,6 +21,7 @@ CONF="$MODDIR/config.conf"
 LOG="$MODDIR/chargeboost.log"
 PIDFILE="$MODDIR/chargeboost.pid"
 STATE_FILE="$MODDIR/chargeboost.state"
+SESSION_FILE="$MODDIR/charge_session.state"
 PS=/sys/class/power_supply
 BY=/sys/class/power_supply/battery
 DBG_ROOT=/sys/kernel/debug
@@ -137,6 +138,30 @@ cmd_status() {
     stock_fcc=$(grep -m1 '^DCHG_FCC: USER_FCC_EVENT:' "$VOTE/status" 2>/dev/null | sed -n 's/.*v=\([0-9][0-9]*\).*/\1/p')
   fi
   last_log=$(tail -n 1 "$LOG" 2>/dev/null)
+
+  # Charging-session statistics (live while charging; last session after unplug).
+  SESS_STATUS=none
+  SESS_START_TS=0; SESS_END_TS=0; SESS_SAMPLES=0; SESS_DURATION_S=0
+  SESS_SOC_START=0; SESS_SOC_LAST=0; SESS_TYPE=""
+  SESS_USB_ENERGY_MWS=0; SESS_BAT_ENERGY_MWS=0; SESS_CHARGE_MAS=0
+  SESS_PIN_PEAK_MW=0; SESS_PBAT_PEAK_MW=0; SESS_PEAK_SOC=0; SESS_PEAK_BTEMP=0; SESS_PEAK_TS=0
+  if [ -f "$SESSION_FILE" ]; then
+    . "$SESSION_FILE" 2>/dev/null || true
+  fi
+  case "$SESS_STATUS" in active|ended) ;; *) SESS_STATUS=none ;; esac
+  is_uint "$SESS_DURATION_S" || SESS_DURATION_S=0
+  is_uint "$SESS_USB_ENERGY_MWS" || SESS_USB_ENERGY_MWS=0
+  is_uint "$SESS_BAT_ENERGY_MWS" || SESS_BAT_ENERGY_MWS=0
+  is_uint "$SESS_CHARGE_MAS" || SESS_CHARGE_MAS=0
+  session_usb_avg_mw=0; session_bat_avg_mw=0
+  if [ "$SESS_DURATION_S" -gt 0 ]; then
+    session_usb_avg_mw=$((SESS_USB_ENERGY_MWS / SESS_DURATION_S))
+    session_bat_avg_mw=$((SESS_BAT_ENERGY_MWS / SESS_DURATION_S))
+  fi
+  session_usb_energy_mwh=$((SESS_USB_ENERGY_MWS / 3600))
+  session_bat_energy_mwh=$((SESS_BAT_ENERGY_MWS / 3600))
+  session_charge_mah=$((SESS_CHARGE_MAS / 3600))
+
   native_director=$(settings get secure settings_battery_charge_director 2>/dev/null | tr -d '\r\n')
   native_game_cube=$(settings get secure settings_battery_charge_director_game_cube 2>/dev/null | tr -d '\r\n')
   bypass_flag=$(cat /sys/class/cms_class/game_bypass_charge_flag 2>/dev/null | tr -d '\r\n')
@@ -186,6 +211,24 @@ cmd_status() {
   emit effective "$effective"
   emit stock_fcc_ma "$stock_fcc"
   emit last_log "$last_log"
+  emit session_state "$SESS_STATUS"
+  emit session_start_ts "$SESS_START_TS"
+  emit session_end_ts "$SESS_END_TS"
+  emit session_duration_s "$SESS_DURATION_S"
+  emit session_samples "$SESS_SAMPLES"
+  emit session_type "$SESS_TYPE"
+  emit session_soc_start "$SESS_SOC_START"
+  emit session_soc_end "$SESS_SOC_LAST"
+  emit session_usb_avg_mw "$session_usb_avg_mw"
+  emit session_usb_peak_mw "$SESS_PIN_PEAK_MW"
+  emit session_bat_avg_mw "$session_bat_avg_mw"
+  emit session_bat_peak_mw "$SESS_PBAT_PEAK_MW"
+  emit session_usb_energy_mwh "$session_usb_energy_mwh"
+  emit session_bat_energy_mwh "$session_bat_energy_mwh"
+  emit session_charge_mah "$session_charge_mah"
+  emit session_peak_ts "$SESS_PEAK_TS"
+  emit session_peak_soc "$SESS_PEAK_SOC"
+  emit session_peak_btemp_tenth "$SESS_PEAK_BTEMP"
 }
 
 cmd_set_manual() {

@@ -3,6 +3,13 @@
 > **规范 / Policy：** 从 v1.3.2 起，每个版本的更新日志同时提供简体中文和 English。  
 > Every release entry from v1.3.2 onward is provided in both Simplified Chinese and English.
 
+## v1.4.0
+
+- 新增「本次充电」统计：用时、USB 输入与电池侧时间加权平均功率、峰值及出现时刻/电量/温度、电池侧与输入能量（Wh）、估算净充入电量（mAh）、电量变化、采样数；拔线后保留最近一次，守护重启不丢。
+- WebUI 加载加固：完整 CSS 内联进 HTML、布局前设置主题根底色、移除 `background-attachment:fixed`、初始化错误顶部提示。
+- Added the "This charge" statistics card: duration, time-weighted average USB/battery power, peak with time/SOC/temperature, input and battery-side energy (Wh), estimated net charge (mAh), SOC change and sample count; last session retained after unplug and persisted across daemon restarts.
+- WebUI loading hardening: full CSS inlined into HTML, themed root background set before layout, removed `background-attachment:fixed`, and setup errors shown in the banner.
+
 ## v1.3.2
 
 - 修复已知问题。

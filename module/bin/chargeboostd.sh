@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # vivo X Fold3 Pro (V2337A) charge-boost daemon.
 # Author: FuXiang / 二改ExtremeGT
-# Version: v1.7.0 (safety fixes + charger-gated low-power standby + session statistics)
+# Version: v1.7.1 (safety fixes + charger-gated low-power standby + session statistics)
 #
 # Proven mechanism on V2337A (OriginOS 7 / kernel 6.1.172):
 #   /sys/kernel/debug/pmic-votable/DCHG_FCC/force_val    <- target battery current (mA)
@@ -270,7 +270,7 @@ compute_target() {
 
 charger_eligible() {
   [ "$online" = "1" ] && [ "$status" = "Charging" ] && [ -n "$rtype" ] || return 1
-  # v1.7.0: no charger-type whitelist. Any real wired charger is accepted
+  # v1.7.1: no charger-type whitelist. Any real wired charger is accepted
   # (PD_PPS, PD, DCP, QC, ...). Data-only SDP and unknown/empty placeholders
   # are not real chargers and are excluded. Old ALLOWED_TYPES config is ignored.
   case "$rtype" in
@@ -505,7 +505,12 @@ cleanup() {
     log "daemon stop: native direct_charge restored to 0"
   fi
   [ "$CURRENT_STATE" = "error" ] || set_state stopped
-  rm -f "$PIDFILE" 2>/dev/null
+  # Only remove the PID file if it is still ours. A new daemon may already
+  # have replaced it after a fast service restart; an orphan cleanup must not
+  # delete the new daemon's PID file (that caused duplicate daemons).
+  if [ -f "$PIDFILE" ] && [ "$(cat "$PIDFILE" 2>/dev/null)" = "$$" ]; then
+    rm -f "$PIDFILE" 2>/dev/null
+  fi
 }
 trap 'cleanup; exit 0' INT TERM HUP
 trap 'cleanup' 0
@@ -531,7 +536,7 @@ fi
 echo $$ > "$PIDFILE" 2>/dev/null
 rotate_log
 load_config
-  log "daemon v1.7.0 started (event-only logs; optional hb=${HEARTBEAT_SEC}s): ENABLE=$ENABLE MODE=$MODE FCC_MA=$FCC_MA charger_policy=all_real(sdp/unknown excluded) safety=${SAFETY_TEMP_C}C/${SAFETY_RESUME_C}C bypass=$BYPASS_MODE stages=[$AUTO_STAGES]"
+  log "daemon v1.7.1 started (event-only logs; optional hb=${HEARTBEAT_SEC}s): ENABLE=$ENABLE MODE=$MODE FCC_MA=$FCC_MA charger_policy=all_real(sdp/unknown excluded) safety=${SAFETY_TEMP_C}C/${SAFETY_RESUME_C}C bypass=$BYPASS_MODE stages=[$AUTO_STAGES]"
 
 # A previous instance may have been killed hard while force_active=1.
 if [ "$(cat "$VOTE/force_active" 2>/dev/null)" != "0" ]; then

@@ -3,7 +3,7 @@
 [English (default)](README.md) | **简体中文**
 
 **作者：FuXiang　二改ExtremeGT**
-版本：v1.7.0　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172（v1.6–v1.7 改动已通过离线测试；手机部署待ADB连接后验证）
+版本：v1.7.1　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172（v1.6–v1.7.1 新功能已部署到 V2337A 并完成真机验证）
 
 开源仓库：<https://github.com/GanFanXiang/vivo_v2337_chargeboost>　·　许可证：[GPL-3.0-only](LICENSE)
 
@@ -205,7 +205,7 @@ sh /data/adb/modules/vivo_v2337_chargeboost/bin/battctlctl.sh unload
 
 ## 安装 / 更新
 
-1. KernelSU Manager → 模块 → 从存储安装最新版 ZIP（v1.7.0 为 `vivo_v2337_chargeboost-170-v1.7.0.zip`）。若安装过旧独立 `battctl` 模块，请先移除/停用，再刷入这个合并版。
+1. KernelSU Manager → 模块 → 从存储安装最新版 ZIP（v1.7.1 为 `vivo_v2337_chargeboost-171-v1.7.1.zip`）。若安装过旧独立 `battctl` 模块，请先移除/停用，再刷入这个合并版。
 2. **越狱 / late-load 模式只能用软重启**（硬重启会掉 root，需要重新越狱）：更新后执行软重启；若软重启后守护进程未起来，可在 root shell 执行 `sh /data/adb/modules/vivo_v2337_chargeboost/service.sh`，或者用越狱工具重新加载 KernelSU。晚加载完成并挂载模块后 `service.sh` 会自动启动充电守护进程与性能去温控守护进程（无需手动再点）。普通常驻 root 的手机会在开机 `late_start` 自动启动。
 3. 性能去温控刷入重启后自动生效，无开关；用原装充电器充电时打开模块 WebUI 调节充电档位。日志：`/data/adb/modules/vivo_v2337_chargeboost/chargeboost.log` 与 `perfboost.log`。
 
@@ -257,6 +257,7 @@ sh /data/adb/modules/vivo_v2337_chargeboost/bin/battctlctl.sh off
 
 > 从 v1.3.2 起，每个版本的更新日志同时提供简体中文与 English。
 
+* v1.7.1：修复重复守护实例累积——旧 chargeboostd cleanup 可能误删新 PID 文件。现在仅当 PID 文件仍属于自己才删除；service.sh 加互斥锁，一次 ps 找出全部旧实例并等待退出（约1秒）。真机从4对旧实例清理为1对，连续3次及2并发重启后仍 charge=1/perf=1。 / Fixed duplicate daemon accumulation via ownership-checked PID cleanup, locked service.sh, all-instance process scan and wait; real phone verified one pair after cleanup and repeated/concurrent restarts.
 * v1.7.0：取消充电器类型白名单——任意真实有线充电器 online + Charging 即接管；SDP/Unknown/空类型排除；旧 `ALLOWED_TYPES` 忽略。温度安全兜底与手动档≥90%限流保持不变。离线测试通过；手机待ADB部署。 / Removed charger-type whitelist; all real wired chargers accepted, SDP/Unknown/empty excluded, old ALLOWED_TYPES ignored. Temperature safety and manual ≥90% cap unchanged. Offline tests pass; phone deployment pending ADB.
 * v1.6.0：「本次充电」统计卡新增实时**满充容量**（`battery/charge_full` 折算全机等效mAh + `charge_full_design` 设计容量mAh与占比；ctl status保留原始µAh）和**电池侧能量占比**（电池侧/输入，附两者Wh）。新增口径说明：满充容量为电量计学习值，能量占比不是严格库仑效率。离线脚本/JS检查与WebUI运行时测试通过；因ADB离线，手机实屏尚未验证。 / Added live **full-charge capacity** and **battery-side energy ratio** to the “This charge” card with explicit gauge/estimate notes; offline checks and WebUI runtime tests pass, phone display pending ADB.
 * v1.5.1：更正 battctl 原项目作者署名为 Desperado，运行逻辑无变化。 / Corrected battctl original author attribution to Desperado. No runtime behavior change.

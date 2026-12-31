@@ -3,6 +3,11 @@
 > **规范 / Policy：** 从 v1.3.2 起，每个版本的更新日志同时提供简体中文和 English。  
 > Every release entry from v1.3.2 onward is provided in both Simplified Chinese and English.
 
+## v1.7.1
+
+- 修复重复守护实例累积：旧版 `chargeboostd` cleanup 会无条件删除 PID 文件，可能误删新 daemon 的 PID 文件，导致下次 service 再启动一份。现在两个 daemon 只在自己的 PID 仍匹配时才删 PID 文件；`service.sh` 加自身互斥锁，用 ps 一次找出**所有**本模块旧 daemon 实例并等待退出（约1秒），不重复启动。真机实测同一开机周期曾累积4对旧实例，修复后清理为唯一一对；连续3次及2并发重启后仍 charge=1/perf=1、FIFO2、lock已释放。
+- Fixed accumulation of duplicate daemon instances: old `chargeboostd` cleanup removed the PID file unconditionally and could delete a newer daemon's PID file, causing the next service run to start another instance. Both daemons now remove the PID file only when it still matches their own PID. `service.sh` serializes itself with a lock, uses one `ps` call to find all our live daemon instances, waits for them to exit (~1s), and never starts duplicates. On the phone four stale pairs from one boot were cleaned to exactly one; after three sequential and two concurrent service starts it stayed charge=1/perf=1, FIFO2, lock released.
+
 ## v1.7.0
 
 - 取消充电器类型白名单：任意真实有线充电器（PD_PPS/PD/DCP/QC 等）在 online + Charging 时都能接管；SDP、Unknown、空类型仍排除。旧 `ALLOWED_TYPES` 配置被忽略/兼容保留。温度安全兜底与手动档≥90%限流保留。离线安全单测26/26、WebUI 46/46、会话57/57、shell/JS语法通过；ADB离线，手机未部署。

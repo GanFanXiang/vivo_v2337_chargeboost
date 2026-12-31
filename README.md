@@ -3,7 +3,7 @@
 **English (default) | [简体中文](README.zh-CN.md)**
 
 **Author: FuXiang · 二改ExtremeGT (modified from ExtremeGT)**
-Version: v1.4.1 · Tested on: OriginOS 7 / Android 17 / kernel 6.1.172
+Version: v1.4.2 · Tested on: OriginOS 7 / Android 17 / kernel 6.1.172
 
 Source: <https://github.com/GanFanXiang/vivo_v2337_chargeboost> · License: [GPL-3.0-only](LICENSE)
 
@@ -116,6 +116,14 @@ Since v1.3.0 the module starts two independent daemons at every boot: the origin
 * Does not fake any temperature, and does not modify thermal zones or critical shutdown trips; it only releases the cooling states that throttle performance/FPS/brightness. **DVFS keeps working normally** (the CPU governor is not forced to `performance` and minimum frequencies are not pinned).
 * With thermal bypass on, the phone gets hotter under heavy load / gaming — that is the expected cost. If anything looks wrong, stop the load immediately, or kill `perfboostd` / uninstall the module (`ThermalService` returns to stock state and the vendor reapplies throttling). For V2337A only; do not flash on other models.
 
+### Power-saving behavior (v1.4.2)
+
+* **Charger-gated charging daemon:** while unplugged or connected to a PC SDP data port, the full charge/bypass/game-detect loop is suspended. `chargeboostd` only wakes once every 4 seconds, reads a few sysfs integers with the shell builtin `read` (no `cat`, no `settings`, no log output), then waits again. Plugging in a real charger resumes full control within about 4 seconds.
+* **Performance de-thermal by screen state:** when the screen is off **and not charging**, enforcement is completely suspended (no cooling-node scans, no GPU/thermal-service/settings work); only a once-per-second backlight/charger watch remains. Screen-on immediately restores performance de-thermal. Screen-off while charging still uses a slow 3-second patrol.
+* **Adaptive patrol:** screen-on idle = 1 second (checks the 5 CPU-cluster/GPU hot nodes + GPU pwrlevel each tick; full 40-node scan every 5 ticks); after a real correction = 0.2 seconds for the next ~100 ticks; screen-off + charging = 3 seconds; screen-off + not charging = enforcement paused.
+* **Forkless waits:** both daemons use a shell-builtin `read -t` on a dedicated FIFO fd (one long-lived writer), avoiding a `sleep` fork every tick. Logs remain event-only with no periodic heartbeat.
+* **Measured whole-tree CPU** (utime+stime+cutime+cstime over 20s, one core = 100%): screen-on idle `chargeboostd` **0.02s ≈0.1%**, `perfboostd` **0.05s ≈0.25%**; screen-off non-charging `chargeboostd` **0.01s ≈0.05%**, `perfboostd` **0.04s ≈0.2%**. This is a large reduction from the earlier polling build.
+
 **Check commands (root)**
 
 ```sh
@@ -201,11 +209,13 @@ The force override only exists while the module runs; the kernel debugfs state i
 
 * Real stock-charger session at high SOC (95%→96%, so power naturally tapered): `session_type=PD_PPS`, duration **110s**, 50 samples. Average input **15.16W**, peak input **20.51W**; average battery side 12.95W, peak 18.53W; USB-input energy 463mWh, battery energy 395mWh, estimated net charge 44mAh. Peak recorded at SOC 95%, battery 29.6°C. Raw counters: `SESS_USB_ENERGY_MWS=1667360`, `SESS_BAT_ENERGY_MWS=1424042`, `SESS_CHARGE_MAS=160396` — averages/energies emitted by `chargeboostctl` match manual division.
 * After unplugging and reconnecting PC SDP, the last session remained `session_state=ended` and no fake SDP session was created. The event log for this charge contains only the session-started and session-ended lines (no heartbeat). The session file persisted across daemon restarts.
+* v1.4.2 charger-gated regression (real stock PD_PPS, high SOC 91%→93%): session began 18:03:34 and ended 18:04:47, **73s**, 36 samples; avg input **19.33W**, peak **22.82W**; avg battery 17.13W, peak 21.50W; input energy 392mWh, battery 347mWh, net charge 39mAh; peak at SOC 92%, battery 35.8°C. `ARM target=2500mA` was applied in the same second the charger was detected; after unplug `state=idle`, `force_active=0`, `IsStatusOverride=true`, `Thermal Status:0`.
 
 ## Changelog
 
 > From v1.3.2 onward, every changelog entry is provided in both Simplified Chinese and English.
 
+* v1.4.2: Power-saving rework. `chargeboostd` suspends the full loop while unplugged/PC-SDP and only watches charger state every 4s with builtin reads; real charging resumes in ≤4s. `perfboostd` fully pauses enforcement when screen is off and not charging (backlight/charger watch only), resumes immediately on screen-on; screen-on idle patrol 1s, 0.2s fast mode for ~100 ticks after a real correction, screen-off charging 3s; only hot CPU/GPU nodes each tick, full scan every 5 ticks. Both daemons use forkless FIFO `read -t` waits. Verified real charge session (73s, avg 19.33W, peak 22.82W) and measured standby CPU ≈0.25% of one core screen-off / ≈0.35% screen-on. / 省电重构：未插真实充电器/PC SDP 时充电守护挂起完整循环，仅每4秒用内置读监听，真实充电器≤4秒恢复；性能去温控在“息屏且未充电”时完全暂停清理（只留背光/充电状态监听），亮屏立即恢复；亮屏空闲1秒巡护、实际校正后约100轮0.2秒快速模式、息屏充电3秒；每轮仅查CPU/GPU热节点，全量每5轮；两守护用FIFO内建`read -t`等待，无sleep fork。真机充电回归73秒/均19.33W/峰22.82W，待机CPU息屏≈0.25%、亮屏≈0.35%单核。
 * v1.4.1: Fixed the charge daemon startup log version string; clarified that power is sampled once per control loop (about 1–2s in practice) and averages use the actual elapsed time. Added the v1.4 real-charge regression record. / 修正充电守护启动日志的版本号；明确功率在每个控制循环采样一次（实测约1–2秒）且平均按实际经过时间加权；补充 v1.4 真实充电回归记录。
 * v1.4.0: Added the “This charge” statistics card: duration, time-weighted average USB/battery-side power, peak power with time/SOC/temperature, battery-side and input energy (Wh), estimated net charge (mAh), SOC change and sample count; last session is retained after unplug and persists across daemon restarts. WebUI loading hardening: CSS inlined into HTML, themed root background painted before layout, removed `background-attachment:fixed`, and setup errors shown in a banner. / 新增「本次充电」统计卡片：用时、USB 输入与电池侧时间加权平均功率、峰值及峰值时刻/电量/温度、电池侧与输入能量（Wh）、估算净充入电量（mAh）、电量变化与采样数；拔线后保留最近一次会话，重启守护不丢；WebUI 加载加固：CSS 内联进 HTML、布局前先绘制主题根底色、移除 `background-attachment:fixed`、初始化异常显示提示。
 * v1.3.2: Fixed known issues. / 修复已知问题。

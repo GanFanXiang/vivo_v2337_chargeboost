@@ -1,7 +1,7 @@
 id=vivo_v2337_chargeboost
 name=vivo X Fold3 Pro 快充与性能去温控（WebUI）
-version=v1.4.1
-versionCode=141
+version=v1.4.2
+versionCode=142
 author=FuXiang
 description=FuXiang 二改ExtremeGT：vivo X Fold3 Pro 去温控快充 + 性能去温控（刷入即启用，解除 CPU/GPU 性能降频与框架热状态，保留充电/电池安全兜底）。WebUI 深浅双主题、手动/自动档位调功率、可调安全兜底 + 游戏模式旁路供电三态开关。仅适配 V2337A。
 updateJson=https://modules.kernelsu.org/api/v1/modules/vivo_v2337_chargeboost/update.json

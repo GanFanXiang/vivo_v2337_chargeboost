@@ -3,6 +3,13 @@
 > **规范 / Policy：** 从 v1.3.2 起，每个版本的更新日志同时提供简体中文和 English。  
 > Every release entry from v1.3.2 onward is provided in both Simplified Chinese and English.
 
+## v1.4.2
+
+- 省电重构：未接真实充电器/PC SDP 时充电守护挂起完整循环（每4秒仅内置读监听，≤4秒恢复）；性能去温控在息屏且未充电时完全暂停清理（只留背光/充电监听），亮屏立即恢复；亮屏空闲1秒、校正后约100轮0.2秒快速、息屏充电3秒；每轮查CPU/GPU热点，全量每5轮；两守护用 FIFO 内建 `read -t` 无 fork 等待；日志保持事件触发。
+- Power-saving rework: charger-gated charge loop (4s builtin-only watch when unplugged/SDP, resumes ≤4s), perf enforcement fully paused when screen is off and not charging (backlight/charger watch only) and resumes on screen-on; awake idle patrol 1s, 0.2s fast for ~100 ticks after a real correction, screen-off charging 3s; hot-node checks each tick, full scan every 5 ticks; forkless FIFO `read -t` waits for both daemons; event-only logs unchanged.
+- 实测真机充电：73秒、36采样、平均输入19.33W、峰值22.82W、净充入39mAh（91%→93%）；待机全树CPU：息屏约0.25%单核、亮屏约0.35%单核。
+- Verified real session: 73s, 36 samples, avg input 19.33W, peak 22.82W, net charge 39mAh (91→93%); measured standby CPU ≈0.25% one core screen-off / ≈0.35% awake idle.
+
 ## v1.4.1
 
 - 修正充电守护启动日志的版本号；明确功率在每个控制循环采样一次（实测约 1–2 秒），平均按实际经过时间加权；补充真实充电回归记录。

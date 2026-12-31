@@ -290,7 +290,7 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
       <button class="icon-btn" id="refreshBtn" aria-label="刷新" title="刷新状态">⟳</button>
     </div>
   </header>
-<div class="credit"><span class="ver" id="verBadge">v1.4.1</span><span>作者 <b>FuXiang</b> · 二改ExtremeGT</span></div>
+<div class="credit"><span class="ver" id="verBadge">v1.4.2</span><span>作者 <b>FuXiang</b> · 二改ExtremeGT</span></div>
   <div class="banner error" id="bridgeBanner" hidden></div>
 
   <section class="card hero">
@@ -630,7 +630,7 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
     var pinW = num(s.usb_voltage_uv,0) * num(s.usb_current_ua,0) / 1e12;
     var pbatW = Math.max(0, -(num(s.battery_current_ua,0) * num(s.battery_voltage_uv,0)) / 1e12);
 
-    $('verBadge').textContent = 'v' + (s.version || '1.4.1');
+    $('verBadge').textContent = 'v' + (s.version || '1.4.2');
     $('pin').textContent = fmtW(pinW);
     $('pbat').textContent = fmtW(pbatW);
     $('bus').textContent = (num(s.usb_voltage_uv,0)/1e6).toFixed(2) + ' V × ' + (num(s.usb_current_ua,0)/1e6).toFixed(2) + ' A';

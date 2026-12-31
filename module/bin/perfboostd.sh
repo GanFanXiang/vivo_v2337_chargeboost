@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # vivo X Fold3 Pro (V2337A) performance thermal-control bypass daemon.
 # Author: FuXiang / 二改ExtremeGT
-# Version: v1.4.1 (event-only logging)
+# Version: v1.4.2 (adaptive power-saving patrol; event-only logging)
 #
 # Always enabled after the module is installed (no user switch).
 #
@@ -26,17 +26,31 @@ CDEV_DIR=/sys/class/thermal
 KGSL_DIR=/sys/class/kgsl/kgsl-3d0
 CMDBIN=/system/bin/cmd
 SETTINGS_BIN=/system/bin/settings
-INTERVAL=0.2
+INTERVAL=1.0
+FAST_INTERVAL=0.2
+SLEEP_INTERVAL=3.0
+DARK_POLL_INTERVAL=1.0
+FULL_SCAN_EVERY=5
+BRIGHT_PATHS="/sys/class/backlight/panel0-backlight/brightness /sys/class/backlight/panel1-backlight/brightness"
+SCREEN_ON=1
+PREV_SCREEN_ON=1
 
 PERF_CDEVS=""
+HOT_CDEVS=""
 PERF_NAMES=""
 PERF_COUNT=0
+FULL_SCAN_FORCE=1
+FAST_LEFT=0
 OVERRIDE_OK=0
 CLEANED=0
 FIXED_TOTAL=0
 FIX_PENDING=0
 LAST_FIX_TICK=-10000
+LAST_PP_TICK=-100000
 TICK=0
+WAIT_FIFO=""
+WAIT_WRITER=""
+USE_BUILTIN_WAIT=0
 
 log() {
   printf '%s %s\n' "$(date '+%m-%d %H:%M:%S')" "$*" >> "$LOG"
@@ -54,6 +68,7 @@ rotate_log() {
 
 detect_perf_cdevs() {
   PERF_CDEVS=""
+  HOT_CDEVS=""
   PERF_NAMES=""
   PERF_COUNT=0
   for c in "$CDEV_DIR"/cooling_device*; do
@@ -65,9 +80,53 @@ detect_perf_cdevs() {
         PERF_CDEVS="$PERF_CDEVS $id"
         PERF_NAMES="$PERF_NAMES ${id}:${ctype}"
         PERF_COUNT=$((PERF_COUNT+1))
+        # These are the nodes the vendor thermal-engine actually rewrites at
+        # runtime. Check them every tick; the full list less often.
+        case "$ctype" in
+          cpu-cluster*|gpu) HOT_CDEVS="$HOT_CDEVS $id" ;;
+        esac
         ;;
     esac
   done
+}
+
+# Cheap screen-on probe: backlight brightness is a plain sysfs integer, read
+# with the shell builtin (no process spawn). When both panels are dark we slow
+# the patrol from 0.2s to 1.0s and skip settings/thermalservice heavy queries.
+read_screen_state() {
+  SCREEN_ON=0
+  for f in $BRIGHT_PATHS; do
+    b=
+    read -r b < "$f" 2>/dev/null || continue
+    case "$b" in
+      ''|0|*[!0-9]*) ;;
+      *) SCREEN_ON=1; return 0 ;;
+    esac
+  done
+  return 0
+}
+
+# Forkless sleep: one long-lived writer keeps a FIFO open; each wait is a
+# shell-builtin `read -t` on stdin (mksh returns 142 on timeout). This avoids
+# fork/exec of /system/bin/sleep every patrol tick - the main standby cost.
+wait_secs() {
+  if [ "$USE_BUILTIN_WAIT" = "1" ]; then
+    wdummy=
+    read -t "$1" wdummy <&3 2>/dev/null
+    wrc=$?
+    if [ "$wrc" = "142" ] || [ "$wrc" = "0" ]; then return 0; fi
+  fi
+  sleep "$1"
+}
+
+setup_wait() {
+  WAIT_FIFO="$MODDIR/.perfboost.$$.fifo"
+  rm -f "$WAIT_FIFO"
+  if mkfifo "$WAIT_FIFO" 2>/dev/null; then
+    /system/bin/sleep 2147483647 > "$WAIT_FIFO" 2>/dev/null &
+    WAIT_WRITER=$!
+    if exec 3< "$WAIT_FIFO" 2>/dev/null; then USE_BUILTIN_WAIT=1; else WAIT_WRITER=""; fi
+  fi
 }
 
 set_thermal_override() {
@@ -77,6 +136,9 @@ set_thermal_override() {
 cleanup() {
   [ "$CLEANED" = "1" ] && return 0
   CLEANED=1
+  [ -n "$WAIT_WRITER" ] && kill "$WAIT_WRITER" 2>/dev/null
+  [ -n "$WAIT_FIFO" ] && rm -f "$WAIT_FIFO" 2>/dev/null
+  exec 3<&- 2>/dev/null
   "$CMDBIN" thermalservice reset >/dev/null 2>&1
   log "perfboost stopped: ThermalService override reset (always-on controller exited)"
   if [ -f "$PIDFILE" ] && [ "$(cat "$PIDFILE" 2>/dev/null)" = "$$" ]; then
@@ -88,9 +150,10 @@ trap 'cleanup' EXIT
 trap 'cleanup; exit 0' INT TERM HUP
 
 echo $$ > "$PIDFILE"
+setup_wait
 rotate_log
 detect_perf_cdevs
-log "v1.4.1 perfboost started: always-on performance de-thermal; cdevs=${PERF_COUNT} [$PERF_NAMES]"
+log "v1.4.2 perfboost started: always-on performance de-thermal; awake=${INTERVAL}s fast=${FAST_INTERVAL}s screen-off=${SLEEP_INTERVAL}s cdevs=${PERF_COUNT} [$PERF_NAMES]"
 
 if set_thermal_override; then
   OVERRIDE_OK=1
@@ -101,6 +164,26 @@ fi
 
 while :; do
   TICK=$((TICK+1))
+  PREV_SCREEN_ON=$SCREEN_ON
+  read_screen_state
+  if [ "$SCREEN_ON" = "1" ] && [ "$PREV_SCREEN_ON" = "0" ]; then
+    # Just woke up: catch any throttling immediately.
+    FULL_SCAN_FORCE=1
+  fi
+  if [ "$SCREEN_ON" != "1" ]; then
+    # Screen off AND not charging: suspend performance enforcement completely.
+    # The vendor may throttle freely here (no interactive performance demand).
+    # Only a tiny backlight/charger watch remains: two builtin reads per second,
+    # no cooling/GPU/thermal-service/settings work at all.
+    dark_batt_status=
+    read -r dark_batt_status < /sys/class/power_supply/battery/status 2>/dev/null || dark_batt_status=
+    dark_bypass_flag=
+    read -r dark_bypass_flag < /sys/class/cms_class/game_bypass_charge_flag 2>/dev/null || dark_bypass_flag=
+    if [ "$dark_batt_status" != "Charging" ] && [ "$dark_batt_status" != "Full" ] && [ "$dark_bypass_flag" != "1" ]; then
+      wait_secs "$DARK_POLL_INTERVAL"
+      continue
+    fi
+  fi
 
   # Vendor thermal-engine rewrites these cooling states on temperature thresholds.
   # Releasing them immediately restores CPU cluster max-freq and GPU max pwrlevel.
@@ -108,7 +191,12 @@ while :; do
     detect_perf_cdevs
   fi
   fixed_now=0
-  for id in $PERF_CDEVS; do
+  scan_list=$HOT_CDEVS
+  if [ "$FULL_SCAN_FORCE" = "1" ] || [ $((TICK % FULL_SCAN_EVERY)) -eq 0 ]; then
+    scan_list=$PERF_CDEVS
+    FULL_SCAN_FORCE=0
+  fi
+  for id in $scan_list; do
     state=
     read -r state < "$CDEV_DIR/cooling_device$id/cur_state" 2>/dev/null || continue
     case "$state" in
@@ -136,6 +224,7 @@ while :; do
   if [ "$fixed_now" -gt 0 ]; then
     FIXED_TOTAL=$((FIXED_TOTAL+fixed_now))
     FIX_PENDING=$((FIX_PENDING+fixed_now))
+    if [ "$SCREEN_ON" = "1" ]; then FAST_LEFT=100; fi
   fi
   # Event log for real corrections, rate-limited to one line per ~60 seconds.
   # First correction is logged immediately; later fixes are aggregated.
@@ -151,14 +240,17 @@ while :; do
       OVERRIDE_OK=1
       log "ThermalService override-status 0: OK (retry)"
     fi
-  elif [ $((TICK % 300)) -eq 0 ]; then
-    # Idempotent health check, about every 2 minutes.
+  elif [ "$SCREEN_ON" = "1" ] && [ $((TICK % 9000)) -eq 0 ]; then
+    # Idempotent health check, about every 30 minutes while awake. Not in
+    # screen-off standby; the override stays locked across suspend.
     set_thermal_override
   fi
 
   # vivo's PEM dynamic performance wall writes this setting when hot.
-  # Check every ~5 seconds (starting over briefly just after launch).
-  if [ $((TICK % 12)) -eq 0 ]; then
+  # `settings` is a heavy Java process: only query while the screen is on and
+  # at most once per ~30 seconds (immediately after screen-on if overdue).
+  if [ "$SCREEN_ON" = "1" ] && [ $((TICK - LAST_PP_TICK)) -ge 150 ]; then
+    LAST_PP_TICK=$TICK
     pp=$("$SETTINGS_BIN" get secure peak_profile 2>/dev/null)
     case "$pp" in
       0|'') ;;
@@ -170,5 +262,14 @@ while :; do
     esac
   fi
 
-  sleep "$INTERVAL"
+  if [ "$SCREEN_ON" = "1" ]; then
+    if [ "$FAST_LEFT" -gt 0 ]; then
+      FAST_LEFT=$((FAST_LEFT-1))
+      wait_secs "$FAST_INTERVAL"
+    else
+      wait_secs "$INTERVAL"
+    fi
+  else
+    wait_secs "$SLEEP_INTERVAL"
+  fi
 done

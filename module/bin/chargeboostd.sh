@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # vivo X Fold3 Pro (V2337A) charge-boost daemon.
 # Author: FuXiang / 二改ExtremeGT
-# Version: v1.4.1 (charging session statistics; event-only logging)
+# Version: v1.4.2 (charger-gated low-power standby; session statistics; event-only logging)
 #
 # Proven mechanism on V2337A (OriginOS 7 / kernel 6.1.172):
 #   /sys/kernel/debug/pmic-votable/DCHG_FCC/force_val    <- target battery current (mA)
@@ -51,6 +51,9 @@ LAST_BYPASS_ERR=""
 LAST_GAME_POLL=0
 LAST_GAME_STATE="0"
 LAST_CONFIG_SIG=""
+WAIT_FIFO=""
+WAIT_WRITER=""
+USE_BUILTIN_WAIT=0
 
 # -------- charging-session statistics (persisted across daemon restarts) --------
 # All SESS_* vars below are also the on-disk keys (root-only module dir).
@@ -85,6 +88,28 @@ rotate_log() {
   case "$size" in ''|*[!0-9]*) return 0 ;; esac
   if [ "$size" -gt 131072 ]; then
     tail -n 200 "$LOG" > "$LOG.tmp" 2>/dev/null && mv "$LOG.tmp" "$LOG"
+  fi
+}
+
+# Forkless wait via a shell-builtin timed read on a FIFO kept open by one
+# long-lived sleep writer. Removes per-tick fork/exec of /system/bin/sleep.
+wait_secs() {
+  if [ "$USE_BUILTIN_WAIT" = "1" ]; then
+    wdummy=
+    read -t "$1" wdummy <&3 2>/dev/null
+    wrc=$?
+    if [ "$wrc" = "142" ] || [ "$wrc" = "0" ]; then return 0; fi
+  fi
+  sleep "$1"
+}
+
+setup_wait() {
+  WAIT_FIFO="$MODDIR/.chargeboost.$$.fifo"
+  rm -f "$WAIT_FIFO"
+  if mkfifo "$WAIT_FIFO" 2>/dev/null; then
+    /system/bin/sleep 2147483647 > "$WAIT_FIFO" 2>/dev/null &
+    WAIT_WRITER=$!
+    if exec 3< "$WAIT_FIFO" 2>/dev/null; then USE_BUILTIN_WAIT=1; else WAIT_WRITER=""; fi
   fi
 }
 
@@ -251,10 +276,21 @@ save_session() {
 # most recent" charging session. PC SDP connections are deliberately ignored.
 session_tick() {
   _now="$1"
-  s_online=$(cat "$PS/usb/online" 2>/dev/null)
-  s_bstatus=$(cat "$PS/battery/status" 2>/dev/null)
-  s_rtype=$(cat /sys/class/qcom-battery/usb_real_type 2>/dev/null)
-  s_bypass=$(cat "$C/game_bypass_charge_flag" 2>/dev/null)
+  # Builtin `read` avoids forking `cat` every second (standby power).
+  s_online=
+  read -r s_online < "$PS/usb/online" 2>/dev/null || s_online=
+  s_bstatus=
+  read -r s_bstatus < "$PS/battery/status" 2>/dev/null || s_bstatus=
+  s_rtype=
+  read -r s_rtype < /sys/class/qcom-battery/usb_real_type 2>/dev/null || s_rtype=
+  s_bypass=
+  read -r s_bypass < "$C/game_bypass_charge_flag" 2>/dev/null || s_bypass=
+  # Cheap values already read above; reused by the main loop so idle polling
+  # does not spawn duplicate `cat` processes.
+  CUR_ONLINE=$s_online
+  CUR_STATUS=$s_bstatus
+  CUR_RTYPE=$s_rtype
+  CUR_BYPASS_FLAG=$s_bypass
   s_active=0
   if [ "$s_online" = "1" ]; then
     case "$s_rtype" in
@@ -265,13 +301,20 @@ session_tick() {
     esac
   fi
 
+  # In idle/unplugged state `_now` is intentionally empty to avoid forking
+  # `date` every wake. Only an active session (or the tick that finalizes it)
+  # needs the epoch timestamp.
+  if [ -z "$_now" ] && { [ "$s_active" = "1" ] || [ "$SESS_STATUS" = "active" ]; }; then
+    _now=$(date +%s)
+  fi
+
   if [ "$s_active" = "1" ]; then
-    s_soc=$(cat "$PS/battery/capacity" 2>/dev/null); is_uint "$s_soc" || s_soc=0
-    s_btemp=$(cat "$C/main_batt_temp" 2>/dev/null); is_uint "$s_btemp" || s_btemp=0
-    s_uv=$(cat "$PS/usb/voltage_now" 2>/dev/null); is_uint "$s_uv" || s_uv=0
-    s_ui=$(cat "$PS/usb/current_now" 2>/dev/null); is_uint "$s_ui" || s_ui=0
-    s_bv=$(cat "$PS/battery/voltage_now" 2>/dev/null); is_uint "$s_bv" || s_bv=0
-    s_bi=$(cat "$PS/battery/current_now" 2>/dev/null)
+    s_soc=; read -r s_soc < "$PS/battery/capacity" 2>/dev/null || s_soc=; is_uint "$s_soc" || s_soc=0
+    s_btemp=; read -r s_btemp < "$C/main_batt_temp" 2>/dev/null || s_btemp=; is_uint "$s_btemp" || s_btemp=0
+    s_uv=; read -r s_uv < "$PS/usb/voltage_now" 2>/dev/null || s_uv=; is_uint "$s_uv" || s_uv=0
+    s_ui=; read -r s_ui < "$PS/usb/current_now" 2>/dev/null || s_ui=; is_uint "$s_ui" || s_ui=0
+    s_bv=; read -r s_bv < "$PS/battery/voltage_now" 2>/dev/null || s_bv=; is_uint "$s_bv" || s_bv=0
+    s_bi=; read -r s_bi < "$PS/battery/current_now" 2>/dev/null || s_bi=
     case "$s_bi" in ''|*[!0-9-]*) s_bi=0 ;; esac
     s_pin=$(((s_uv / 1000) * (s_ui / 1000) / 1000))
     s_pbat=$((-(s_bi / 1000) * (s_bv / 1000) / 1000))
@@ -366,7 +409,7 @@ session_tick() {
             SESS_CHARGE_MAS=$((SESS_CHARGE_MAS + (-SESS_LAST_BI_UA / 1000) * s_dt))
           fi
         fi
-        s_soc=$(cat "$PS/battery/capacity" 2>/dev/null); is_uint "$s_soc" && SESS_SOC_LAST=$s_soc
+      s_soc=; read -r s_soc < "$PS/battery/capacity" 2>/dev/null || s_soc=; is_uint "$s_soc" && SESS_SOC_LAST=$s_soc
         SESS_DURATION_S=$((_now - SESS_START_TS))
         [ "$SESS_DURATION_S" -lt 1 ] && SESS_DURATION_S=1
         SESS_END_TS=$_now
@@ -387,6 +430,9 @@ session_tick() {
 cleanup() {
   [ "$CLEANED" = "1" ] && return 0
   CLEANED=1
+  [ -n "$WAIT_WRITER" ] && kill "$WAIT_WRITER" 2>/dev/null
+  [ -n "$WAIT_FIFO" ] && rm -f "$WAIT_FIFO" 2>/dev/null
+  exec 3<&- 2>/dev/null
   if [ "$FORCE_ACTIVE" = "1" ]; then
     echo 0 > "$VOTE/force_active" 2>/dev/null
     log "daemon stop: override released (force_active=0)"
@@ -423,7 +469,7 @@ fi
 echo $$ > "$PIDFILE" 2>/dev/null
 rotate_log
 load_config
-  log "daemon v1.4.1 started (event-only logs; optional hb=${HEARTBEAT_SEC}s): ENABLE=$ENABLE MODE=$MODE FCC_MA=$FCC_MA types=[$ALLOWED_TYPES] safety=${SAFETY_TEMP_C}C/${SAFETY_RESUME_C}C bypass=$BYPASS_MODE stages=[$AUTO_STAGES]"
+  log "daemon v1.4.2 started (event-only logs; optional hb=${HEARTBEAT_SEC}s): ENABLE=$ENABLE MODE=$MODE FCC_MA=$FCC_MA types=[$ALLOWED_TYPES] safety=${SAFETY_TEMP_C}C/${SAFETY_RESUME_C}C bypass=$BYPASS_MODE stages=[$AUTO_STAGES]"
 
 # A previous instance may have been killed hard while force_active=1.
 if [ "$(cat "$VOTE/force_active" 2>/dev/null)" != "0" ]; then
@@ -435,9 +481,9 @@ load_session
 if [ "$SESS_STATUS" = "active" ]; then
   log "charge session resumed across daemon restart (start_ts=$SESS_START_TS samples=$SESS_SAMPLES)"
 fi
+setup_wait
 
 while :; do
-  now=$(date +%s)
   load_config
 
   cfg_sig="$ENABLE|$MODE|$FCC_MA|$AUTO_STAGES|$BYPASS_MODE|$SAFETY_TEMP_C|$SAFETY_RESUME_C|$HEARTBEAT_SEC"
@@ -449,7 +495,53 @@ while :; do
   fi
 
   # Always-on charging statistics (works even while bypass/disabled; no user switch).
-  session_tick "$now"
+  session_tick ""
+
+  # -------- charger-gated low-power standby (v1.4.2) --------
+  # While unplugged (or on a PC SDP data port) suspend the full charging/bypass
+  # loop. Only this shell wakes every 4s, reads a few sysfs values with the
+  # builtin `read`, then sleeps again: no cat/settings/thermalservice forks.
+  # A real charger is picked up within ~4s and the full control loop resumes.
+  charger_ok=0
+  if [ "$CUR_ONLINE" = "1" ]; then
+    case "$CUR_RTYPE" in
+      SDP|Unknown|'') ;;
+      *) charger_ok=1 ;;
+    esac
+  fi
+  if [ "$charger_ok" != "1" ]; then
+    if [ "$FORCE_ACTIVE" = "1" ]; then
+      release_override
+      log "release: charger unplugged/not eligible (type=$CUR_RTYPE online=$CUR_ONLINE status=$CUR_STATUS)"
+    fi
+    HOT_LOCK=0
+    LAST_GAME_STATE="0"
+    LAST_GAME_POLL=0
+    # Keep the native bypass setting consistent without polling game mode.
+    # BYPASS_MODE=on may be armed while unplugged; auto is off without a game.
+    idle_bypass=0
+    [ "$BYPASS_MODE" = "on" ] && idle_bypass=1
+    if [ "$idle_bypass" != "$LAST_BYPASS_APPLIED" ]; then
+      perr=$(settings put secure settings_battery_charge_director "$idle_bypass" 2>&1)
+      prc=$?
+      perr2=$(settings put secure settings_battery_charge_director_game_cube "$idle_bypass" 2>&1)
+      prc2=$?
+      if [ "$prc" = "0" ] && [ "$prc2" = "0" ]; then
+        LAST_BYPASS_APPLIED=$idle_bypass
+        LAST_BYPASS_ERR=""
+        log "BYPASS idle mode=$BYPASS_MODE -> native direct_charge=$idle_bypass director_game_cube=$idle_bypass"
+      elif [ "$LAST_BYPASS_ERR" != "$idle_bypass" ]; then
+        LAST_BYPASS_ERR=$idle_bypass
+        log "ERROR: native direct_charge setting failed rc=$prc/$prc2 [$perr] [$perr2]"
+      fi
+    fi
+    if [ "$ENABLE" != "1" ]; then set_state disabled; else set_state idle; fi
+    wait_secs 4
+    continue
+  fi
+
+  # Real charger attached: only now do we pay for epoch time and the full loop.
+  now=$(date +%s)
 
   # -------- native vivo direct/bypass charging: off / on / auto --------
   # Native control: secure settings_battery_charge_director.
@@ -459,12 +551,24 @@ while :; do
   # native GAME_BYPASS_CHARGE_EVENT path can power the system directly.
   game_mode=0
   if [ "$BYPASS_MODE" = "auto" ]; then
-    if [ $((now - LAST_GAME_POLL)) -ge 2 ]; then
-      LAST_GAME_POLL=$now
-      new_game=$(detect_game_mode)
-      if [ "$new_game" != "$LAST_GAME_STATE" ]; then
-        LAST_GAME_STATE=$new_game
-        log "game mode detected -> $new_game"
+    # Game-mode detection is only useful while a real wired charger is attached.
+    # In particular, an idle PC SDP connection must not spawn `settings` every 2s
+    # on battery (standby drain). `settings` is the expensive part of this loop.
+    game_probe=0
+    if [ "$CUR_ONLINE" = "1" ]; then
+      case "$CUR_RTYPE" in
+        SDP|Unknown|'') ;;
+        *) game_probe=1 ;;
+      esac
+    fi
+    if [ "$game_probe" = "1" ]; then
+      if [ $((now - LAST_GAME_POLL)) -ge 2 ]; then
+        LAST_GAME_POLL=$now
+        new_game=$(detect_game_mode)
+        if [ "$new_game" != "$LAST_GAME_STATE" ]; then
+          LAST_GAME_STATE=$new_game
+          log "game mode detected -> $new_game"
+        fi
       fi
     fi
     game_mode=$LAST_GAME_STATE
@@ -498,7 +602,7 @@ while :; do
       log "BYPASS state: mode=$BYPASS_MODE game=$game_mode flag=$bypass_flag desired=$bypass_desired"
     fi
     if [ "$bypass_flag" = "1" ]; then set_state bypass; else set_state bypass_wait; fi
-    sleep 1
+    wait_secs 1
     continue
   fi
 
@@ -511,13 +615,13 @@ while :; do
     fi
     HOT_LOCK=0
     set_state disabled
-    sleep 1
+    wait_secs 1
     continue
   fi
 
-  online=$(cat "$PS/usb/online" 2>/dev/null)
-  status=$(cat "$PS/battery/status" 2>/dev/null)
-  rtype=$(cat /sys/class/qcom-battery/usb_real_type 2>/dev/null)
+  online=$CUR_ONLINE
+  status=$CUR_STATUS
+  rtype=$CUR_RTYPE
   soc=$(cat "$PS/battery/capacity" 2>/dev/null)
   is_uint "$soc" || soc=0
   btemp=$(cat "$C/main_batt_temp" 2>/dev/null)
@@ -583,7 +687,7 @@ while :; do
           echo 0 > "$VOTE/force_active" 2>/dev/null
           log "ERROR: arm failed (force_active='$a'); retry in 5s"
           set_state error
-          sleep 5
+          wait_secs 5
         fi
       fi
     else
@@ -611,5 +715,5 @@ while :; do
     rotate_log
   fi
 
-  sleep 1
+  wait_secs 1
 done

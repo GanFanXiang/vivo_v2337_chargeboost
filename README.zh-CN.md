@@ -3,7 +3,7 @@
 [English (default)](README.md) | **简体中文**
 
 **作者：FuXiang　二改ExtremeGT**
-版本：v1.4.1　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172
+版本：v1.4.2　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172
 
 开源仓库：<https://github.com/GanFanXiang/vivo_v2337_chargeboost>　·　许可证：[GPL-3.0-only](LICENSE)
 
@@ -117,6 +117,14 @@ WebUI 新增“游戏旁路供电”卡片，调用 vivo 原生直驱/旁路充�
 * 不伪造任何温度读数，不修改 thermal zone 或临界关机关断 trip；只把性能降频/锁帧/降亮度的冷却状态解除。**DVFS 仍然正常工作**（不会把 CPU governor 改成 performance，也不强制最低频）。
 * 去温控开启后手机在重载/游戏中会更热，这是该功能的预期代价；如出现异常请立刻停止重载，或杀掉 `perfboostd` / 卸载模块（`ThermalService` 会恢复原厂状态，厂商会重新限流）。仅适配 V2337A，其他机型不要刷。
 
+### 省电策略（v1.4.2）
+
+* **充电守护按充电器门控**：未接真实充电器（拔线或只是电脑 SDP 调试口）时，完整充电/旁路/游戏探测循环全部挂起。`chargeboostd` 每 4 秒只醒一次，用 shell 内置 `read` 读几个 sysfs 整数（不 fork `cat`、不调 `settings`、不写日志），然后继续等。插入真实充电器后约 4 秒内恢复完整控制。
+* **性能去温控按屏幕状态门控**：**息屏且未充电**时完全暂停清理（不扫冷却节点，不查 GPU/thermal 服务/settings），只保留每秒一次背光与充电状态监听；亮屏后立即恢复性能去温控。息屏但正在充电仍保留 3 秒慢速巡护。
+* **自适应巡护频率**：亮屏空闲 = 1秒（每轮查5个CPU cluster/GPU热点节点+GPU pwrlevel；全量40节点每5轮一次）；实际检测到限频校正后 = 后续约100轮（约20秒）切0.2秒快速，再回1秒；息屏充电 = 3秒；息屏未充电 = 清理逻辑暂停，仅背光/充电状态监听。
+* **无 fork 定时**：两个守护共用方案——一个长期 writer 保持 FIFO 打开，每轮等待用 shell 内建 `read -t` 从专用 fd 计时，不再每轮 fork `sleep`。日志仍是纯事件触发，无周期心跳。
+* **实测全树 CPU**（utime+stime+cutime+cstime，20秒，单核=100%）：亮屏空闲 `chargeboostd` **0.02秒≈0.1%**、`perfboostd` **0.05秒≈0.25%**；息屏未充电 `chargeboostd` **0.01秒≈0.05%**、`perfboostd` **0.04秒≈0.2%**。比之前轮询版本大幅下降。
+
 **检查命令（root）**
 
 ```sh
@@ -202,11 +210,13 @@ sh /data/adb/modules/vivo_v2337_chargeboost/bin/chargeboostctl.sh enable
 
 * 原装充电器真实会话（95%→96% 高电量，功率自然衰减）：`session_type=PD_PPS`，用时 **110秒**、50 次采样；平均输入 **15.16W**、峰值输入 **20.51W**；平均电池侧 12.95W、峰值 18.53W；输入能量 463mWh、电池侧能量 395mWh、估算净充入 44mAh；峰值时刻电量 95%、电池 29.6°C。原始积分计数 `SESS_USB_ENERGY_MWS=1667360`、`SESS_BAT_ENERGY_MWS=1424042`、`SESS_CHARGE_MAS=160396`，与 `chargeboostctl` 输出的平均值/能量手算一致。
 * 拔线并重新插回电脑 SDP 后，最近一次会话保持 `session_state=ended`，没有被 SDP 伪造成新会话；本次充电的事件日志只有会话 started/ended 两行，无 heartbeat；会话文件跨守护重启保留。
+* v1.4.2 充电器门控回归（原装真实 PD_PPS，高电量91%→93%）：会话18:03:34开始、18:04:47结束，**73秒**、36次采样；平均输入 **19.33W**、峰值 **22.82W**；平均电池侧17.13W、峰值21.50W；输入能量392mWh、电池侧347mWh、净充入39mAh；峰值时电量92%、电池35.8°C。检测到充电器的同一秒应用了 `ARM target=2500mA`；拔线后 `state=idle`、`force_active=0`、`IsStatusOverride=true`、`Thermal Status:0`。
 
 ## 更新记录
 
 > 从 v1.3.2 起，每个版本的更新日志同时提供简体中文与 English。
 
+* v1.4.2：省电重构。未插真实充电器/PC SDP 时充电守护挂起完整循环，仅每4秒用内置读监听，真实充电器≤4秒恢复；性能去温控在“息屏且未充电”时完全暂停清理（只留背光/充电状态监听），亮屏立即恢复；亮屏空闲1秒巡护、实际校正后约100轮0.2秒快速模式、息屏充电3秒；每轮仅查CPU/GPU热点节点，全量每5轮；两守护用FIFO内建 `read -t` 定时等待，无 sleep fork；日志保持事件触发。真机充电回归73秒/均19.33W/峰22.82W，待机CPU息屏≈0.25%、亮屏≈0.35%单核。 / Power-saving rework: charger-gated charge daemon, screen-off non-charging performance enforcement pause, adaptive patrol and forkless FIFO timed waits; verified real session and measured ~0.25% one-core screen-off / ~0.35% awake idle.
 * v1.4.1：修正充电守护启动日志的版本号；明确功率在每个控制循环采样一次（实测约1–2秒）且平均按实际经过时间加权；补充 v1.4 真实充电回归记录。 / Fixed the charge daemon startup log version string; clarified per-control-loop sampling (~1–2s in practice) and actual-elapsed-time weighting; added the v1.4 real-charge regression record.
 * v1.4.0：新增「本次充电」统计卡片：用时、USB 输入与电池侧时间加权平均功率、峰值及峰值时刻/电量/温度、电池侧与输入能量（Wh）、估算净充入电量（mAh）、电量变化与采样数；拔线后保留最近一次会话，守护重启不丢。WebUI 加载加固：CSS 内联进 HTML、布局前绘制主题根基色、移除 `background-attachment:fixed`、初始化异常显示顶部提示。 / Added the "This charge" statistics card (duration, time-weighted average USB/battery power, peak with time/SOC/temp, input and battery-side energy Wh, estimated net charge mAh, SOC change, sample count; last session retained and persisted across restarts) and WebUI loading hardening (inlined CSS, themed root background before layout, removed fixed background attachment, setup-error banner).
 * v1.3.2：修复已知问题。 / Fixed known issues.

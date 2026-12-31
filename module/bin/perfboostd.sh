@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # vivo X Fold3 Pro (V2337A) performance thermal-control bypass daemon.
 # Author: FuXiang / 二改ExtremeGT
-# Version: v1.4.2 (adaptive power-saving patrol; event-only logging)
+# Version: v1.5.0 (adaptive power-saving patrol; write-failure logging)
 #
 # Always enabled after the module is installed (no user switch).
 #
@@ -47,6 +47,7 @@ FIXED_TOTAL=0
 FIX_PENDING=0
 LAST_FIX_TICK=-10000
 LAST_PP_TICK=-100000
+LAST_WRITE_FAIL_TS=0
 TICK=0
 WAIT_FIFO=""
 WAIT_WRITER=""
@@ -153,7 +154,7 @@ echo $$ > "$PIDFILE"
 setup_wait
 rotate_log
 detect_perf_cdevs
-log "v1.4.2 perfboost started: always-on performance de-thermal; awake=${INTERVAL}s fast=${FAST_INTERVAL}s screen-off=${SLEEP_INTERVAL}s cdevs=${PERF_COUNT} [$PERF_NAMES]"
+log "v1.5.0 perfboost started: always-on performance de-thermal; awake=${INTERVAL}s fast=${FAST_INTERVAL}s screen-off=${SLEEP_INTERVAL}s cdevs=${PERF_COUNT} [$PERF_NAMES]"
 
 if set_thermal_override; then
   OVERRIDE_OK=1
@@ -191,6 +192,7 @@ while :; do
     detect_perf_cdevs
   fi
   fixed_now=0
+  write_fail_ids=""
   scan_list=$HOT_CDEVS
   if [ "$FULL_SCAN_FORCE" = "1" ] || [ $((TICK % FULL_SCAN_EVERY)) -eq 0 ]; then
     scan_list=$PERF_CDEVS
@@ -204,6 +206,8 @@ while :; do
     esac
     if echo 0 > "$CDEV_DIR/cooling_device$id/cur_state" 2>/dev/null; then
       fixed_now=$((fixed_now+1))
+    else
+      write_fail_ids="$write_fail_ids $id"
     fi
   done
 
@@ -216,9 +220,20 @@ while :; do
       *)
         if echo 0 > "$KGSL_DIR/thermal_pwrlevel" 2>/dev/null; then
           fixed_now=$((fixed_now+1))
+        else
+          write_fail_ids="$write_fail_ids gpu_pwrlevel"
         fi
         ;;
     esac
+  fi
+
+  # Do not silently ignore failed writes. One warning per 10 minutes at most.
+  if [ -n "$write_fail_ids" ]; then
+    nowf=$(date +%s)
+    if [ $((nowf - LAST_WRITE_FAIL_TS)) -ge 600 ]; then
+      log "WARN: failed to clear cooling state(s):$write_fail_ids"
+      LAST_WRITE_FAIL_TS=$nowf
+    fi
   fi
 
   if [ "$fixed_now" -gt 0 ]; then
@@ -257,6 +272,12 @@ while :; do
       *)
         if "$SETTINGS_BIN" put secure peak_profile 0 >/dev/null 2>&1; then
           log "dynamic wall peak_profile $pp -> 0"
+        else
+          nowf=$(date +%s)
+          if [ $((nowf - LAST_WRITE_FAIL_TS)) -ge 600 ]; then
+            log "WARN: failed to reset peak_profile $pp -> 0"
+            LAST_WRITE_FAIL_TS=$nowf
+          fi
         fi
         ;;
     esac

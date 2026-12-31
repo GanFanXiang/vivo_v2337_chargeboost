@@ -29,6 +29,16 @@ VOTE=""
 
 is_uint() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; return 0; }
 
+pid_is_charge() {
+  _p="$1"
+  case "$_p" in ''|*[!0-9]*) return 1 ;; esac
+  _cl=$(tr '\0' ' ' < "/proc/$_p/cmdline" 2>/dev/null)
+  case "$_cl" in
+    *"$MODDIR/bin/chargeboostd.sh"*) return 0 ;;
+  esac
+  return 1
+}
+
 # Find the pmic-votable debugfs interface (mount debugfs if the daemon has not).
 find_voter() {
   for d in "$DBG_ROOT" /sys/kernel/debug /data/local/tmp/chargeboost_dbg; do
@@ -73,16 +83,22 @@ fail() {
 }
 
 load_cfg() {
-  ENABLE=1
+  ENABLE=0
   MODE=manual
   FCC_MA=6000
   ALLOWED_TYPES="PD_PPS"
   SAFETY_TEMP_C=48
   SAFETY_RESUME_C=44
   HEARTBEAT_SEC=0
+  SOC_SAFE_START=90
+  SOC_SAFE_MA=2500
   AUTO_STAGES="0:4500,20:5500,40:6000,60:5000,75:4000,90:2500"
   BYPASS_MODE=off
-  [ -f "$CONF" ] && . "$CONF"
+  if [ -r "$CONF" ]; then
+    if . "$CONF" 2>/dev/null; then :; else ENABLE=0; fi
+  else
+    ENABLE=0
+  fi
 }
 
 detect_game_mode() {
@@ -105,7 +121,7 @@ cmd_status() {
   running=0
   case "$pid" in
     ''|*[!0-9]*) pid="" ;;
-    *) kill -0 "$pid" 2>/dev/null && running=1 ;;
+    *) pid_is_charge "$pid" && running=1 || pid="" ;;
   esac
 
   state=stopped
@@ -181,6 +197,8 @@ cmd_status() {
   emit safety_temp_c "$SAFETY_TEMP_C"
   emit safety_resume_c "$SAFETY_RESUME_C"
   emit heartbeat_sec "$HEARTBEAT_SEC"
+  emit soc_safe_start "$SOC_SAFE_START"
+  emit soc_safe_ma "$SOC_SAFE_MA"
   emit allowed_types "$ALLOWED_TYPES"
   emit bypass_mode "$BYPASS_MODE"
   emit native_director "$native_director"
@@ -332,7 +350,7 @@ case "${1:-status}" in
     [ -f "$PIDFILE" ] && pid=$(cat "$PIDFILE" 2>/dev/null)
     case "$pid" in
       ''|*[!0-9]*) pid="" ;;
-      *) kill -0 "$pid" 2>/dev/null || pid="" ;;
+      *) pid_is_charge "$pid" || pid="" ;;
     esac
     if [ -z "$pid" ]; then
       MODDIR="$MODDIR" setsid /system/bin/sh "$MODDIR/service.sh" </dev/null >/dev/null 2>&1 &

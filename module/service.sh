@@ -1,40 +1,58 @@
 #!/system/bin/sh
 # KernelSU late_start service entry. Starts the charge-boost daemon and the
-# always-on performance de-thermal daemon in background.
+# performance de-thermal daemon in background; arms battctl (if enabled).
 MODDIR=${0%/*}
 case "$MODDIR" in
   /*) ;;
   *) MODDIR=/data/adb/modules/vivo_v2337_chargeboost ;;
 esac
 
+# v1.5.0 model guard. V2337A only; set SKIP_MODEL_CHECK=1 to override at your own risk.
+MODEL=$(getprop ro.product.model 2>/dev/null | tr -d '\r\n ')
+if [ "$MODEL" != "V2337A" ] && [ "$SKIP_MODEL_CHECK" != "1" ]; then
+  printf '%s service: unsupported model [%s]; V2337A only, skipped\n' \
+    "$(date '+%m-%d %H:%M:%S')" "$MODEL" >> "$MODDIR/chargeboost.log" 2>/dev/null
+  exit 0
+fi
+
 PIDFILE="$MODDIR/chargeboost.pid"
 PERF_PIDFILE="$MODDIR/perfboost.pid"
 
-stop_old() {
-  [ -f "$PIDFILE" ] || return 0
-  old=$(cat "$PIDFILE" 2>/dev/null)
-  case "$old" in
-    ''|*[!0-9]*) ;;
-    *) kill "$old" 2>/dev/null; sleep 1 ;;
+# PID files can be stale and a reused PID may belong to an unrelated process.
+# Only signal a PID when /proc/<pid>/cmdline contains our exact script path.
+pid_is_ours() {
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  [ -r "/proc/$1/cmdline" ] || return 1
+  _cl=$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null)
+  case "$_cl" in
+    *"$2"*) return 0 ;;
   esac
-  rm -f "$PIDFILE"
+  return 1
 }
 
-stop_perf_old() {
-  [ -f "$PERF_PIDFILE" ] || return 0
-  old_perf=$(cat "$PERF_PIDFILE" 2>/dev/null)
-  case "$old_perf" in
-    ''|*[!0-9]*) ;;
-    *) kill "$old_perf" 2>/dev/null; sleep 1 ;;
-  esac
-  rm -f "$PERF_PIDFILE"
+stop_daemon() {
+  _pf="$1"
+  _script="$2"
+  [ -f "$_pf" ] || return 0
+  _old=$(cat "$_pf" 2>/dev/null)
+  if pid_is_ours "$_old" "$_script"; then
+    kill "$_old" 2>/dev/null
+    sleep 1
+  fi
+  rm -f "$_pf"
 }
 
-# 始终启动守护进程（由守护进程实时读取 ENABLE）。
-# 这样 WebUI 里把 ENABLE 从 0 切回 1 时会立即恢复接管，无需重启或重新手动启动。
-stop_old
-stop_perf_old
+# Always start daemons (they read ENABLE live). WebUI can toggle ENABLE=0/1
+# without a reboot; an absent/broken config fails safe to ENABLE=0.
+stop_daemon "$PIDFILE" "$MODDIR/bin/chargeboostd.sh"
+stop_daemon "$PERF_PIDFILE" "$MODDIR/bin/perfboostd.sh"
 MODDIR="$MODDIR" setsid /system/bin/sh "$MODDIR/bin/chargeboostd.sh" </dev/null >/dev/null 2>&1 &
-# v1.3.0 性能去温控：刷入即启用，没有用户开关；CPU/GPU 性能冷却 + 框架热状态。
 MODDIR="$MODDIR" setsid /system/bin/sh "$MODDIR/bin/perfboostd.sh" </dev/null >/dev/null 2>&1 &
+
+# battctl (merged from the original memory-only battery-voltage module, author
+# eta) needs the battery power_supply drivers ready. Apply saved state once,
+# 30s after service start; event-only log output. Default state is disabled.
+if [ -f "$MODDIR/bin/battctlctl.sh" ]; then
+  MODDIR="$MODDIR" setsid /system/bin/sh -c 'sleep 30; exec /system/bin/sh "$MODDIR/bin/battctlctl.sh" boot' >> "$MODDIR/battctl.log" 2>&1 &
+fi
 exit 0

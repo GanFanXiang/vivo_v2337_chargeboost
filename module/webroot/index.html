@@ -241,6 +241,21 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
 #toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translate(-50%,20px);max-width:calc(100vw - 44px);background:var(--toast-bg);color:var(--toast-text);padding:10px 16px;border-radius:13px;font-size:13px;font-weight:600;opacity:0;pointer-events:none;transition:.22s;z-index:99;text-align:center;box-shadow:0 12px 36px rgba(0,0,0,.28)}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #toast.bad{background:var(--toast-bad-bg);color:var(--toast-bad-text)}
+/* v1.5.0 merged battctl (memory-only battery voltage profile) */
+.bt-warning{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--danger-soft);border:1px solid var(--danger-line);color:var(--text);font-size:12px;line-height:1.65}
+.bt-warning b{color:var(--danger)}
+.bt-card .bt-desc{font-size:11px;color:var(--dim);line-height:1.65;margin-top:9px}
+.bt-card .bt-selects{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.bt-card .bt-select{display:flex;flex-direction:column;gap:5px;min-width:0;font-size:11px;font-weight:600;color:var(--dim)}
+.bt-card select{width:100%;min-width:0;background:var(--input-bg);color:var(--text);border:1px solid var(--input-border);border-radius:12px;padding:10px 28px 10px 11px;font:inherit;font-size:12.5px}
+.bt-card select:disabled{opacity:.5}
+.bt-card .bt-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.bt-card .bt-actions .btn{flex:1 1 130px}
+.bt-card .bt-dirty{display:none;margin-top:8px;color:var(--warn);font-size:11px}
+.bt-card .bt-hint{margin-top:8px}
+.bt-card .bt-pre{margin-top:6px;padding:8px 10px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line);color:var(--muted);font:10.5px/1.55 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
+.bt-card details.bt-details{margin-top:10px;font-size:11px;color:var(--dim)}
+@media(max-width:430px){.bt-card .bt-selects{grid-template-columns:1fr}}
 @media (max-width:370px){
   .app{padding-left:11px;padding-right:11px}
   #pin{font-size:56px}
@@ -290,7 +305,7 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
       <button class="icon-btn" id="refreshBtn" aria-label="刷新" title="刷新状态">⟳</button>
     </div>
   </header>
-<div class="credit"><span class="ver" id="verBadge">v1.4.2</span><span>作者 <b>FuXiang</b> · 二改ExtremeGT</span></div>
+  <div class="credit"><span class="ver" id="verBadge">v1.5.0</span><span>作者 <b>FuXiang</b> · 二改ExtremeGT · battctl <b>eta</b></span></div>
   <div class="banner error" id="bridgeBanner" hidden></div>
 
   <section class="card hero">
@@ -408,6 +423,58 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
     </details>
   </section>
 
+  <section class="card bt-card" id="battctlCard">
+    <div class="section-head">
+      <div><h2>电池电压调节 · battctl</h2><p>仅改内存 · 重启/卸载还原原厂表 · 默认关闭</p></div>
+      <span class="mini-badge" id="btBadge">读取中…</span>
+    </div>
+    <div class="bt-warning"><b>高风险硬件调节：</b>会改变充电顶部截止/FFC电压与底部关机阈值，可能影响电池寿命、低温关机与充电安全。默认关闭；请确认理解风险后再启用。</div>
+    <div class="stats">
+      <div class="stat"><div class="k">电池循环</div><div class="v" id="btCycle">--</div><div class="s" id="btStage">--</div></div>
+      <div class="stat"><div class="k">系统默认顶部 CV</div><div class="v" id="btCvDef">--</div><div class="s" id="btFfcDef">FFC --</div></div>
+      <div class="stat"><div class="k">应用后顶部 CV</div><div class="v" id="btCvNew">--</div><div class="s" id="btFfcNew">FFC --</div></div>
+      <div class="stat"><div class="k">系统默认底部阈值</div><div class="v" id="btBotDef">--</div><div class="s" id="btTermDef">term --</div></div>
+      <div class="stat"><div class="k">应用后底部阈值</div><div class="v" id="btBotNew">--</div><div class="s" id="btTermNew">term --</div></div>
+      <div class="stat"><div class="k">预期等效容量</div><div class="v" id="btCapNew">--</div><div class="s" id="btCapDef">估算基准 --</div></div>
+    </div>
+    <div class="hint bt-hint" id="btCapNote">正在读取电池电压表…</div>
+    <div class="switch-row" style="margin-top:12px">
+      <div><b>启用内存电压补丁</b><small id="btStateSub">正在读取…</small></div>
+      <label class="switch"><input type="checkbox" id="btEnable"><span class="slider"></span></label>
+    </div>
+    <div class="bt-selects">
+      <label class="bt-select" for="btTop">顶部截止档位（Stage）
+        <select id="btTop">
+          <option value="d">跟随系统默认（各档原厂值，不修改顶部）</option>
+          <option value="0">Stage 0（≤20 循环）</option>
+          <option value="1">Stage 1（21–100 循环）</option>
+          <option value="2">Stage 2（101–200 循环）</option>
+          <option value="3">Stage 3（201–300 循环）</option>
+          <option value="4">Stage 4（301–500 循环）</option>
+          <option value="5">Stage 5（501–800 循环）</option>
+          <option value="6">Stage 6（801–1000 循环）</option>
+          <option value="7">Stage 7（&gt;1000 循环）</option>
+        </select>
+      </label>
+      <label class="bt-select" for="btCut">底部截止档位（下移 mV）
+        <select id="btCut">
+          <option value="0">系统默认（3100 / term 3200 mV）</option>
+          <option value="50">下移 50 mV（3050 / 3150）</option>
+          <option value="100">下移 100 mV（3000 / 3100）</option>
+          <option value="150">下移 150 mV（2950 / 3050）</option>
+          <option value="200">下移 200 mV（2900 / 3000，触底 2900）</option>
+        </select>
+      </label>
+    </div>
+    <div class="bt-desc">非“默认”顶部档位会把第 2～7 档的 FFC、foolproof、普通 CV 电压替换为所选 Stage 的原厂值（温度列和电流列不动）。底部只改关机/term阈值，最低 2900 mV。</div>
+    <div class="bt-actions">
+      <button class="btn primary" id="btApply" type="button">应用并启用</button>
+      <button class="btn ghost" id="btReset" type="button">还原系统默认</button>
+    </div>
+    <div class="bt-dirty" id="btDirtyHint">有未应用的修改</div>
+    <details class="bt-details"><summary>诊断状态</summary><pre class="bt-pre" id="btStatusBox">—</pre></details>
+  </section>
+
   <div class="footer">
     <b>FuXiang 二改ExtremeGT</b> · 仅适配 vivo X Fold3 Pro（V2337A）<br>
     配置 /data/adb/modules/vivo_v2337_chargeboost/config.conf · 修改实时生效
@@ -441,6 +508,22 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
   var safetyDirty = false;
   var toastTimer = 0;
   var themeMode = window.__cbThemeMode || 'auto';
+  // battctl (memory-only battery voltage profile) UI state — original data/formulas by eta.
+  var BT = {enabled:0, top:'d', cut:0, loaded:0, guard:0, cycle:0, charge_full:0, sys_shutdown:0, cms_shutdown:0, temp:0};
+  var btDirty = false;
+  var btBusy = false;
+  var BT_NCV_B1 = [
+    [9020,9000,8980],[9000,8980,8960],[8980,8960,8940],[8940,8920,8900],
+    [8900,8880,8860],[8860,8840,8820],[8860,8840,8820],[8760,8740,8720]
+  ];
+  var BT_FFC_B1 = [
+    [9020,9120,9120,9120,9120,9100,9080,9020],[9000,9100,9100,9100,9100,9080,9060,9000],
+    [8980,9080,9080,9080,9080,9060,9040,8980],[8940,9040,9040,9040,9040,9020,9000,8940],
+    [8900,9000,9000,9000,9000,8980,8960,8900],[8860,8960,8960,8960,8960,8940,8920,8860],
+    [8860,8960,8960,8960,8960,8940,8920,8860],[8760,8860,8860,8860,8860,8840,8820,8760]
+  ];
+  var BT_CYC_RANGE = [20,100,200,300,500,800,1000];
+  var BT_STAGE_NAME = ['≤20','21–100','101–200','201–300','301–500','501–800','801–1000','>1000'];
 
   function $(id){ return document.getElementById(id); }
   function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
@@ -542,6 +625,137 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
     return out;
   }
 
+  function battCtlPath(){ return moddir + '/bin/battctlctl.sh'; }
+
+  function runBatt(args, timeoutMs){
+    timeoutMs = timeoutMs || 30000;
+    var cmd = CMD_PREFIX + "sh '" + battCtlPath().replace(/'/g, "'\\''") + "' " + args;
+    return execCmd(cmd, timeoutMs).then(function(r){
+      var kv = parseKV(r.stdout || '');
+      var err = parseKV(r.stderr || '');
+      if (r.errno !== 0) {
+        if (err.error) throw new Error(err.error);
+        throw new Error(((r.stderr || r.stdout || '命令失败') + '').trim());
+      }
+      if (kv.error) throw new Error(kv.error);
+      return kv;
+    });
+  }
+
+  function btStageFromCycle(c){
+    if (!c || c <= 0) return 5;
+    for (var i=0;i<BT_CYC_RANGE.length;i++) { if (c <= BT_CYC_RANGE[i]) return i; }
+    return 7;
+  }
+
+  function btCalc(){
+    var curStage = btStageFromCycle(Number(BT.cycle)||0);
+    var temp = Number(BT.temp || 300);
+    var nr = temp <= 349 ? 0 : (temp <= 399 ? 1 : 2);
+    var fr = temp <= 100 ? 0 : (temp <= 150 ? 1 : (temp <= 200 ? 2 : (temp <= 250 ? 3 : (temp <= 350 ? 4 : (temp <= 400 ? 5 : (temp <= 450 ? 6 : 7))))));
+    var defCv = BT_NCV_B1[curStage][nr] / 2;
+    var defFfc = BT_FFC_B1[curStage][fr] / 2;
+    var newCv = defCv, newFfc = defFfc;
+    var topSel = $('btTop').value;
+    var ts = parseInt(topSel, 10);
+    if (topSel !== 'd' && !isNaN(ts) && ts >= 0 && ts <= 7) {
+      newCv = BT_NCV_B1[ts][nr] / 2;
+      newFfc = BT_FFC_B1[ts][fr] / 2;
+    }
+    var cutSel = parseInt($('btCut').value || '0', 10);
+    var defBot = 3100, defTerm = 3200;
+    var newBot = Math.max(2900, defBot - cutSel);
+    var newTerm = Math.max(2900, defTerm - cutSel);
+    var raw = Number(BT.charge_full || 0);
+    var baseCap = raw > 0 ? (raw <= 3000000 ? raw * 2 / 1000 : raw / 1000) : 4438;
+    var topGain = (newCv - defCv) * 3.8;
+    var botGain = (defBot - newBot) * 1.8;
+    var newCap = Math.max(2000, baseCap + topGain + botGain);
+    return {curStage:curStage, defCv:defCv, defFfc:defFfc, newCv:newCv, newFfc:newFfc,
+      defBot:defBot, defTerm:defTerm, newBot:newBot, newTerm:newTerm, baseCap:baseCap, newCap:newCap};
+  }
+
+  function btSetBusy(b){
+    btBusy = b;
+    ['btEnable','btTop','btCut','btApply','btReset'].forEach(function(id){ $(id).disabled = b; });
+  }
+
+  function btRender(){
+    var en = Number(BT.enabled) === 1, loaded = Number(BT.loaded) === 1;
+    if (!btDirty) {
+      $('btEnable').checked = en;
+      $('btTop').value = BT.top || 'd';
+      $('btCut').value = String(BT.cut || 0);
+    }
+    var c = btCalc();
+    $('btBadge').textContent = en ? (loaded ? '已加载' : (Number(BT.guard) === 1 ? '被 LKM Guard 拦截' : '已启用·未加载')) : '未启用';
+    $('btBadge').className = 'mini-badge' + (loaded ? ' on' : '');
+    $('btStateSub').textContent = en ? (loaded ? '内核模块 battctl 运行中（仅内存修改）' : (Number(BT.guard) === 1 ? 'android_lkm_module_guard 已激活：内核禁止加载 battctl，已保存设置但当前未生效' : '配置已启用但当前未加载补丁，请检查诊断/日志')) : (Number(BT.guard) === 1 ? '已关闭（检测到 android_lkm_module_guard 正在拦截内核模块加载）' : '已关闭，电压表保持系统默认');
+    $('btCycle').textContent = (Number(BT.cycle) || '—') + ' 次';
+    $('btStage').textContent = '当前 Stage ' + c.curStage + '（' + BT_STAGE_NAME[c.curStage] + ' 循环）';
+    $('btCvDef').textContent = c.defCv + ' mV'; $('btFfcDef').textContent = 'FFC ' + c.defFfc + ' mV';
+    $('btCvNew').textContent = c.newCv + ' mV'; $('btFfcNew').textContent = 'FFC ' + c.newFfc + ' mV';
+    $('btBotDef').textContent = c.defBot + ' mV'; $('btTermDef').textContent = 'term ' + c.defTerm + ' mV';
+    $('btBotNew').textContent = c.newBot + ' mV'; $('btTermNew').textContent = 'term ' + c.newTerm + ' mV';
+    $('btCapDef').textContent = '估算基准 ' + Math.round(c.baseCap) + ' mAh';
+    $('btCapNew').textContent = Math.round(c.newCap) + ' mAh';
+    $('btCvNew').style.color = c.newCv !== c.defCv ? 'var(--accent)' : '';
+    $('btFfcNew').style.color = c.newFfc !== c.defFfc ? 'var(--accent)' : '';
+    $('btBotNew').style.color = c.newBot !== c.defBot ? 'var(--accent)' : '';
+    $('btTermNew').style.color = c.newTerm !== c.defTerm ? 'var(--accent)' : '';
+    $('btCapNew').style.color = Math.round(c.newCap) !== Math.round(c.baseCap) ? 'var(--accent)' : '';
+    var diff = Math.round(c.newCap - c.baseCap);
+    var pct = c.baseCap ? diff / c.baseCap * 100 : 0;
+    $('btCapNote').textContent = '顶部变化 ' + (c.newCv - c.defCv >= 0 ? '+' : '') + (c.newCv - c.defCv) +
+      ' mV、底部变化 ' + (c.newBot - c.defBot) + ' mV；按原包经验公式估算 ' + (diff >= 0 ? '+' : '') + diff +
+      ' mAh（' + (pct >= 0 ? '+' : '') + pct.toFixed(1) + '%）。仅为估算，不代表真实可用容量或寿命提升。';
+    $('btStatusBox').textContent = 'enabled=' + BT.enabled + ' loaded=' + BT.loaded + ' lkm_guard=' + BT.guard + ' top=' + BT.top + ' cut=' + BT.cut +
+      '\ncycle=' + BT.cycle + ' charge_full=' + BT.charge_full + ' sys_shutdown=' + BT.sys_shutdown +
+      ' cms_shutdown=' + BT.cms_shutdown + ' temp=' + BT.temp;
+  }
+
+  function btLoadStatus(){
+    return runBatt('status', 10000).then(function(kv){
+      BT = {enabled:num(kv.bt_enabled,0), top:String(kv.bt_top||'d'), cut:num(kv.bt_cut,0),
+        loaded:num(kv.bt_loaded,0), guard:num(kv.bt_lkm_guard,0), cycle:num(kv.bt_cycle,0), charge_full:num(kv.bt_charge_full,0),
+        sys_shutdown:num(kv.bt_sys_shutdown,0), cms_shutdown:num(kv.bt_cms_shutdown,0), temp:num(kv.bt_temp,0)};
+      btDirty = false;
+      $('btDirtyHint').style.display = 'none';
+      btRender();
+      return BT;
+    }).catch(function(e){
+      $('btBadge').className = 'mini-badge'; $('btBadge').textContent = '不可用';
+      $('btStateSub').textContent = '读取 battctl 状态失败：' + (e && e.message ? e.message : e);
+      $('btStatusBox').textContent = String(e && e.message ? e.message : e);
+    });
+  }
+
+  function btApplyState(en){
+    if (btBusy) return;
+    var top = $('btTop').value, cut = $('btCut').value;
+    if (!/^(d|[0-7])$/.test(top) || !/^(0|50|100|150|200)$/.test(cut)) { toast('battctl 档位无效', true); return; }
+    btSetBusy(true);
+    runBatt('apply ' + top + ' ' + cut + ' ' + (en ? '1' : '0'), 30000).then(function(){
+      toast(en ? '电池内存电压补丁已应用并加载' : '电池内存电压补丁已关闭，内存表已还原');
+      return btLoadStatus();
+    }).catch(function(e){
+      toast('battctl 操作失败：' + (e && e.message ? e.message : e), true);
+      return btLoadStatus();
+    }).then(function(){ btSetBusy(false); });
+  }
+
+  function btResetDefaults(){
+    if (btBusy) return;
+    btSetBusy(true);
+    runBatt('reset', 30000).then(function(){
+      toast('battctl 档位已还原系统默认');
+      return btLoadStatus();
+    }).catch(function(e){
+      toast('battctl 还原失败：' + (e && e.message ? e.message : e), true);
+      return btLoadStatus();
+    }).then(function(){ btSetBusy(false); });
+  }
+
   function setConnected(ok, errMsg){
     connected = ok;
     var b = $('bridgeBanner');
@@ -630,7 +844,7 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
     var pinW = num(s.usb_voltage_uv,0) * num(s.usb_current_ua,0) / 1e12;
     var pbatW = Math.max(0, -(num(s.battery_current_ua,0) * num(s.battery_voltage_uv,0)) / 1e12);
 
-    $('verBadge').textContent = 'v' + (s.version || '1.4.2');
+    $('verBadge').textContent = 'v' + (s.version || '1.5.0');
     $('pin').textContent = fmtW(pinW);
     $('pbat').textContent = fmtW(pbatW);
     $('bus').textContent = (num(s.usb_voltage_uv,0)/1e6).toFixed(2) + ' V × ' + (num(s.usb_current_ua,0)/1e6).toFixed(2) + ' A';
@@ -1007,6 +1221,7 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
       var s = await runCtl('status', 10000);
       setConnected(true);
       render(s);
+      if (!btBusy && !btDirty) btLoadStatus();
     } catch(e) {
       if (!detectBridge()) setConnected(false, '当前页面没有 window.ksu 桥接。请从 KernelSU 管理器里打开本模块的 WebUI。');
       else setConnected(false, '读取状态失败：' + (e && e.message ? e.message : e));
@@ -1132,6 +1347,11 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
     $('safetyHiInput').addEventListener('input', function(){ safetyDirty = true; });
     $('safetyLoInput').addEventListener('input', function(){ safetyDirty = true; });
     $('saveSafety').addEventListener('click', saveSafety);
+    $('btEnable').addEventListener('change', function(){ btApplyState($('btEnable').checked); });
+    $('btTop').addEventListener('change', function(){ btDirty = true; $('btDirtyHint').style.display = 'block'; btRender(); });
+    $('btCut').addEventListener('change', function(){ btDirty = true; $('btDirtyHint').style.display = 'block'; btRender(); });
+    $('btApply').addEventListener('click', function(){ btApplyState(true); });
+    $('btReset').addEventListener('click', btResetDefaults);
     document.querySelectorAll('.seg-btn').forEach(function(btn){
       btn.addEventListener('click', function(){ applyBypass(btn.dataset.bpmode); });
     });
@@ -1168,7 +1388,7 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
     });
     // initial status
     refreshStatus();
-    setInterval(function(){ if (!document.hidden && !busy) refreshStatus(); }, 2000);
+    setInterval(function(){ if (!document.hidden && !busy) refreshStatus(); }, 4000);
     document.addEventListener('visibilitychange', function(){ if (!document.hidden) refreshStatus(); });
     // if bridge is not injected yet, keep trying periodically
     var bridgeWait = setInterval(function(){

@@ -3,6 +3,15 @@
 > **规范 / Policy：** 从 v1.3.2 起，每个版本的更新日志同时提供简体中文和 English。  
 > Every release entry from v1.3.2 onward is provided in both Simplified Chinese and English.
 
+## v1.5.0
+
+- 合并 battctl 电池电压内存调节：45个原始 `k_<top>_<cut>.o` 与源码；同一 WebUI 新卡片（顶部CV/FFC、底部关机/term、容量估算与风险提示）；新 `bin/battctlctl.sh` 后端（原子状态、互斥锁、insmod/rmmod校验、事件日志）；默认关闭，切关闭/卸载会 rmmod 还原原厂电压表，重启由 service 按已保存启用状态延迟30秒重载。原作者 eta 署名。
+- 安全修复：`config.conf` 改为不执行的逐行安全解析，缺失/不可读/损坏时 fail-safe `ENABLE=0`；手动档满电保护默认90%起≤2500mA（`SOC_SAFE_START`/`SOC_SAFE_MA`）；空 `usb_real_type` 不再可能匹配；负温度正确解析；`force_active`/`force_val` 被清或改写自动 REARM；perf 写失败每10分钟记录 WARN；service/uninstall/ctl 校验 PID cmdline；卸载停守护、rmmod battctl、复位 ThermalService/director、释放覆盖、卸载自建 debugfs、清理状态/PID/FIFO/日志；V2337A 机型护栏（`SKIP_MODEL_CHECK=1` 可覆盖）；WebUI 轮询 2s→4s。
+- LKM Guard：检测 `android_lkm_module_guard` 默认拒绝并提示；显式 opt-in marker `/data/adb/battctl/allow_guard_bypass` 存在时，backend 用内置309字节 AArch32 helper 走32位 compat `delete_module` 仅临时卸载该 guard（不改内核内存；不创建 marker 不绕过）。真机已验证 guard 卸载后 root 正常、battctl 默认档加载/卸载成功、用户原设置 d/200 成功应用（sysfs shutdown 3100→2900mV）并能卸载还原。
+- Merged battctl memory-only battery voltage controller: 45 original `k_<top>_<cut>.o` variants plus source; unified WebUI card for top CV/FFC, bottom shutdown/term cutoff, capacity estimate and warnings; new `bin/battctlctl.sh` backend with atomic state, lock, insmod/rmmod verification and event-only log. Disabled by default; switching off/uninstall runs rmmod to restore factory voltage tables; on reboot the service re-applies saved enabled state after ~30s. Original author eta credited.
+- Safety fixes: non-executing line parser for `config.conf`; missing/unreadable/malformed config fails safe to `ENABLE=0`; manual high-SOC guard default 90%→≤2500mA (`SOC_SAFE_START`/`SOC_SAFE_MA`); empty `usb_real_type` can no longer match; signed negative temperatures parsed; auto-REARM when `force_active`/`force_val` is cleared/rewritten; perf write failures logged as WARN at most every 10min; PID cmdline validation in service/uninstall/ctl; uninstall stops daemons, rmmods battctl, resets ThermalService/director, releases override, unmounts self-created debugfs, cleans state/PID/FIFO/logs; V2337A model guard (`SKIP_MODEL_CHECK=1` expert override); WebUI poll 2s→4s.
+- LKM Guard: detects `android_lkm_module_guard` and refuses by default; with explicit opt-in marker `/data/adb/battctl/allow_guard_bypass`, the backend uses a bundled 309-byte AArch32 helper calling 32-bit compat `delete_module` to temporarily unload ONLY that guard (no kernel-memory patch; no marker = no bypass). Real device verified: root intact after guard unload, battctl default load/unload, user's saved d/200 applied (sysfs shutdown 3100→2900mV) and restored on unload.
+
 ## v1.4.2
 
 - 省电重构：未接真实充电器/PC SDP 时充电守护挂起完整循环（每4秒仅内置读监听，≤4秒恢复）；性能去温控在息屏且未充电时完全暂停清理（只留背光/充电监听），亮屏立即恢复；亮屏空闲1秒、校正后约100轮0.2秒快速、息屏充电3秒；每轮查CPU/GPU热点，全量每5轮；两守护用 FIFO 内建 `read -t` 无 fork 等待；日志保持事件触发。

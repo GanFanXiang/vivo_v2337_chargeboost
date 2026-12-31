@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # vivo X Fold3 Pro (V2337A) charge-boost daemon.
 # Author: FuXiang / 二改ExtremeGT
-# Version: v1.4.2 (charger-gated low-power standby; session statistics; event-only logging)
+# Version: v1.5.0 (safety fixes + charger-gated low-power standby + session statistics)
 #
 # Proven mechanism on V2337A (OriginOS 7 / kernel 6.1.172):
 #   /sys/kernel/debug/pmic-votable/DCHG_FCC/force_val    <- target battery current (mA)
@@ -17,20 +17,22 @@ MODDIR=${MODDIR:-$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)}
 [ -n "$MODDIR" ] || MODDIR=/data/adb/modules/vivo_v2337_chargeboost
 
 CONF="$MODDIR/config.conf"
-if [ -f "$CONF" ]; then . "$CONF"; fi
 
-ENABLE=${ENABLE:-1}
+ENABLE=${ENABLE:-0}
 MODE=${MODE:-manual}
 FCC_MA=${FCC_MA:-6000}
 ALLOWED_TYPES=${ALLOWED_TYPES:-PD_PPS}
 SAFETY_TEMP_C=${SAFETY_TEMP_C:-48}
 SAFETY_RESUME_C=${SAFETY_RESUME_C:-44}
 HEARTBEAT_SEC=${HEARTBEAT_SEC:-0}
+SOC_SAFE_START=${SOC_SAFE_START:-90}
+SOC_SAFE_MA=${SOC_SAFE_MA:-2500}
 DEFAULT_AUTO_STAGES="0:4500,20:5500,40:6000,60:5000,75:4000,90:2500"
 AUTO_STAGES=${AUTO_STAGES:-$DEFAULT_AUTO_STAGES}
 BYPASS_MODE=${BYPASS_MODE:-off}
 
 is_uint() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; return 0; }
+is_sint() { case "$1" in ''|*[!0-9-]*|-) return 1 ;; esac; return 0; }
 
 LOG=${CB_LOG:-$MODDIR/chargeboost.log}
 PIDFILE="$MODDIR/chargeboost.pid"
@@ -46,6 +48,7 @@ APPLIED_MA=""
 HOT_LOCK=0
 CLEANED=0
 LAST_HB=0
+LAST_REARM_LOG=0
 LAST_BYPASS_APPLIED=""
 LAST_BYPASS_ERR=""
 LAST_GAME_POLL=0
@@ -126,18 +129,47 @@ find_voter() {
 
 # Reload config.conf into global variables and sanitize every value.
 load_config() {
-  ENABLE=1
+  # Fail safe: a missing/unreadable/broken config never arms the override.
+  ENABLE=0
   MODE=manual
   FCC_MA=6000
   ALLOWED_TYPES="PD_PPS"
   SAFETY_TEMP_C=48
   SAFETY_RESUME_C=44
   HEARTBEAT_SEC=0
+  SOC_SAFE_START=90
+  SOC_SAFE_MA=2500
   AUTO_STAGES="$DEFAULT_AUTO_STAGES"
   BYPASS_MODE=off
-  if [ -f "$CONF" ]; then . "$CONF"; fi
+  if [ -r "$CONF" ]; then
+    # Parse known KEY=value lines without executing the file (a malformed edit
+    # cannot run shell code or abort the daemon). Missing/broken -> ENABLE=0.
+    _cfg_bad=0
+    while IFS= read -r _line || [ -n "$_line" ]; do
+      case "$_line" in ''|'#'*) continue ;; esac
+      case "$_line" in *=*) ;; *) _cfg_bad=1; continue ;; esac
+      _k=${_line%%=*}
+      _v=${_line#*=}
+      case "$_v" in \"*\") _v=${_v#\"}; _v=${_v%\"} ;; esac
+      case "$_k" in
+        ENABLE) ENABLE=$_v ;;
+        MODE) MODE=$_v ;;
+        FCC_MA) FCC_MA=$_v ;;
+        AUTO_STAGES) AUTO_STAGES=$_v ;;
+        BYPASS_MODE) BYPASS_MODE=$_v ;;
+        ALLOWED_TYPES) ALLOWED_TYPES=$_v ;;
+        SAFETY_TEMP_C) SAFETY_TEMP_C=$_v ;;
+        SAFETY_RESUME_C) SAFETY_RESUME_C=$_v ;;
+        HEARTBEAT_SEC) HEARTBEAT_SEC=$_v ;;
+        SOC_SAFE_START) SOC_SAFE_START=$_v ;;
+        SOC_SAFE_MA) SOC_SAFE_MA=$_v ;;
+        *) ;; # ignore unknown future keys
+      esac
+    done < "$CONF"
+    [ "$_cfg_bad" = "1" ] && ENABLE=0
+  fi
 
-  [ "$ENABLE" = "0" ] || ENABLE=1
+  case "$ENABLE" in 1) ;; *) ENABLE=0 ;; esac
   case "$MODE" in auto|manual) ;; *) MODE=manual ;; esac
   case "$BYPASS_MODE" in on|auto|off) ;; *) BYPASS_MODE=off ;; esac
 
@@ -167,6 +199,17 @@ load_config() {
   # 0 = event-only logging (default). Positive values are an optional debug
   # heartbeat; keep a sane floor so an accidental value cannot spam the log.
   if [ "$HEARTBEAT_SEC" -gt 0 ] && [ "$HEARTBEAT_SEC" -lt 5 ]; then HEARTBEAT_SEC=5; fi
+
+  # Manual-mode full-charge guard: above SOC_SAFE_START never request more than
+  # SOC_SAFE_MA. Set SOC_SAFE_MA=0 to disable; auto mode keeps its own stages.
+  is_uint "$SOC_SAFE_START" || SOC_SAFE_START=90
+  [ "$SOC_SAFE_START" -lt 50 ] && SOC_SAFE_START=50
+  [ "$SOC_SAFE_START" -gt 100 ] && SOC_SAFE_START=100
+  is_uint "$SOC_SAFE_MA" || SOC_SAFE_MA=2500
+  if [ "$SOC_SAFE_MA" != "0" ]; then
+    [ "$SOC_SAFE_MA" -lt 500 ] && SOC_SAFE_MA=500
+    [ "$SOC_SAFE_MA" -gt 9800 ] && SOC_SAFE_MA=9800
+  fi
 
   case "$AUTO_STAGES" in
     ''|*[!0-9:,]*) AUTO_STAGES="$DEFAULT_AUTO_STAGES" ;;
@@ -215,6 +258,26 @@ auto_target() {
   IFS=$oldifs
   if [ -z "$result" ]; then result=$FCC_MA; fi
   printf '%s' "$result"
+}
+
+compute_target() {
+  _ct_soc="$1"
+  if [ "$MODE" = "auto" ]; then
+    TARGET_MA=$(auto_target "$_ct_soc")
+  else
+    TARGET_MA=$FCC_MA
+    if [ "$SOC_SAFE_MA" -gt 0 ] && [ "$_ct_soc" -ge "$SOC_SAFE_START" ] && [ "$TARGET_MA" -gt "$SOC_SAFE_MA" ]; then
+      TARGET_MA=$SOC_SAFE_MA
+    fi
+  fi
+}
+
+charger_eligible() {
+  [ "$online" = "1" ] && [ "$status" = "Charging" ] && [ -n "$rtype" ] || return 1
+  case " $ALLOWED_TYPES " in
+    *" $rtype "*) return 0 ;;
+  esac
+  return 1
 }
 
 set_state() {
@@ -310,7 +373,7 @@ session_tick() {
 
   if [ "$s_active" = "1" ]; then
     s_soc=; read -r s_soc < "$PS/battery/capacity" 2>/dev/null || s_soc=; is_uint "$s_soc" || s_soc=0
-    s_btemp=; read -r s_btemp < "$C/main_batt_temp" 2>/dev/null || s_btemp=; is_uint "$s_btemp" || s_btemp=0
+    s_btemp=; read -r s_btemp < "$C/main_batt_temp" 2>/dev/null || s_btemp=; is_sint "$s_btemp" || s_btemp=0
     s_uv=; read -r s_uv < "$PS/usb/voltage_now" 2>/dev/null || s_uv=; is_uint "$s_uv" || s_uv=0
     s_ui=; read -r s_ui < "$PS/usb/current_now" 2>/dev/null || s_ui=; is_uint "$s_ui" || s_ui=0
     s_bv=; read -r s_bv < "$PS/battery/voltage_now" 2>/dev/null || s_bv=; is_uint "$s_bv" || s_bv=0
@@ -469,7 +532,7 @@ fi
 echo $$ > "$PIDFILE" 2>/dev/null
 rotate_log
 load_config
-  log "daemon v1.4.2 started (event-only logs; optional hb=${HEARTBEAT_SEC}s): ENABLE=$ENABLE MODE=$MODE FCC_MA=$FCC_MA types=[$ALLOWED_TYPES] safety=${SAFETY_TEMP_C}C/${SAFETY_RESUME_C}C bypass=$BYPASS_MODE stages=[$AUTO_STAGES]"
+  log "daemon v1.5.0 started (event-only logs; optional hb=${HEARTBEAT_SEC}s): ENABLE=$ENABLE MODE=$MODE FCC_MA=$FCC_MA types=[$ALLOWED_TYPES] safety=${SAFETY_TEMP_C}C/${SAFETY_RESUME_C}C bypass=$BYPASS_MODE stages=[$AUTO_STAGES]"
 
 # A previous instance may have been killed hard while force_active=1.
 if [ "$(cat "$VOTE/force_active" 2>/dev/null)" != "0" ]; then
@@ -486,10 +549,10 @@ setup_wait
 while :; do
   load_config
 
-  cfg_sig="$ENABLE|$MODE|$FCC_MA|$AUTO_STAGES|$BYPASS_MODE|$SAFETY_TEMP_C|$SAFETY_RESUME_C|$HEARTBEAT_SEC"
+  cfg_sig="$ENABLE|$MODE|$FCC_MA|$AUTO_STAGES|$BYPASS_MODE|$SAFETY_TEMP_C|$SAFETY_RESUME_C|$HEARTBEAT_SEC|$SOC_SAFE_START|$SOC_SAFE_MA"
   if [ "$cfg_sig" != "$LAST_CONFIG_SIG" ]; then
     if [ -n "$LAST_CONFIG_SIG" ]; then
-      log "config reload: ENABLE=$ENABLE MODE=$MODE FCC_MA=$FCC_MA BYPASS=$BYPASS_MODE safety=${SAFETY_TEMP_C}/${SAFETY_RESUME_C} hb=${HEARTBEAT_SEC} stages=[$AUTO_STAGES]"
+      log "config reload: ENABLE=$ENABLE MODE=$MODE FCC_MA=$FCC_MA BYPASS=$BYPASS_MODE safety=${SAFETY_TEMP_C}/${SAFETY_RESUME_C} hb=${HEARTBEAT_SEC} stages=[$AUTO_STAGES] safe_cap=${SOC_SAFE_START}/${SOC_SAFE_MA}"
     fi
     LAST_CONFIG_SIG=$cfg_sig
   fi
@@ -625,21 +688,13 @@ while :; do
   soc=$(cat "$PS/battery/capacity" 2>/dev/null)
   is_uint "$soc" || soc=0
   btemp=$(cat "$C/main_batt_temp" 2>/dev/null)
-  case "$btemp" in ''|*[!0-9]*) btemp=$(cat "$PS/battery/temp" 2>/dev/null) ;; esac
-  case "$btemp" in ''|*[!0-9]*) btemp=0 ;; esac
+  is_sint "$btemp" || btemp=$(cat "$PS/battery/temp" 2>/dev/null)
+  is_sint "$btemp" || btemp=0
 
-  if [ "$MODE" = "auto" ]; then
-    TARGET_MA=$(auto_target "$soc")
-  else
-    TARGET_MA=$FCC_MA
-  fi
+  compute_target "$soc"
 
   eligible=0
-  if [ "$online" = "1" ] && [ "$status" = "Charging" ]; then
-    case " $ALLOWED_TYPES " in
-      *" $rtype "*) eligible=1 ;;
-    esac
-  fi
+  if charger_eligible; then eligible=1; fi
 
   if [ "$FORCE_ACTIVE" = "1" ]; then
     if [ "$eligible" != "1" ]; then
@@ -693,6 +748,39 @@ while :; do
     else
       HOT_LOCK=0
       set_state idle
+    fi
+  fi
+
+  # Verify the kernel/debugfs override was not cleared or rewritten by stock
+  # thermal voting. If so, re-apply target/active immediately (event-log REARM,
+  # throttled to one line per 60s). Never re-arm after unplug/safety release.
+  if [ "$FORCE_ACTIVE" = "1" ] && [ "$eligible" = "1" ]; then
+    rearm_ok=1
+    if [ -n "$SAFETY_HI" ] && [ "$btemp" -ge "$SAFETY_HI" ]; then rearm_ok=0; fi
+    if [ "$rearm_ok" = "1" ]; then
+      fa=; read -r fa < "$VOTE/force_active" 2>/dev/null || fa=
+      fv=; read -r fv < "$VOTE/force_val" 2>/dev/null || fv=
+      if [ "$fa" != "1" ] || [ "$fv" != "$TARGET_MA" ]; then
+        echo "$TARGET_MA" > "$VOTE/force_val" 2>/dev/null
+        echo 1 > "$VOTE/force_active" 2>/dev/null
+        fa2=; read -r fa2 < "$VOTE/force_active" 2>/dev/null || fa2=
+        fv2=; read -r fv2 < "$VOTE/force_val" 2>/dev/null || fv2=
+        if [ "$fa2" = "1" ] && [ "$fv2" = "$TARGET_MA" ]; then
+          APPLIED_MA=$TARGET_MA
+          if [ $((now - LAST_REARM_LOG)) -ge 60 ]; then
+            log "REARM: override was cleared/changed (was active=$fa val=$fv) -> target=${TARGET_MA}mA"
+            LAST_REARM_LOG=$now
+          fi
+          set_state forced
+        else
+          release_override
+          if [ $((now - LAST_REARM_LOG)) -ge 60 ]; then
+            log "ERROR: REARM failed (force_active=$fa2 force_val=$fv2 target=$TARGET_MA)"
+            LAST_REARM_LOG=$now
+          fi
+          set_state error
+        fi
+      fi
     fi
   fi
 

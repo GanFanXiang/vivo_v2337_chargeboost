@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none';">
+<title>vivo 去温控快充 · FuXiang 二改ExtremeGT</title>
+<link rel="stylesheet" href="style.css">
+<script>
+(function(){
+  var mode = 'auto';
+  try {
+    var saved = localStorage.getItem('cb_theme');
+    if (saved === 'light' || saved === 'dark' || saved === 'auto') mode = saved;
+  } catch(e) {}
+  window.__cbThemeMode = mode;
+  var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+  function apply(){
+    var m = window.__cbThemeMode || 'auto';
+    var t = m === 'auto' ? (mq && mq.matches ? 'light' : 'dark') : m;
+    document.documentElement.setAttribute('data-theme', t);
+  }
+  window.__cbApplyTheme = apply;
+  apply();
+  if (mq) {
+    if (mq.addEventListener) mq.addEventListener('change', function(){ if (window.__cbThemeMode === 'auto') apply(); });
+    else if (mq.addListener) mq.addListener(function(){ if (window.__cbThemeMode === 'auto') apply(); });
+  }
+})();
+</script>
+</head>
+<body>
+<div class="app">
+  <header class="header">
+    <div class="brand">
+      <div class="logo">⚡</div>
+      <div>
+        <h1>去温控快充</h1>
+        <p>vivo X Fold3 Pro · V2337A · OriginOS</p>
+      </div>
+    </div>
+    <div class="head-actions">
+      <button class="theme-btn" id="themeBtn" type="button" aria-label="切换主题" title="主题：跟随系统"><span class="ico" id="themeIcon">◐</span><span id="themeText">自动</span></button>
+      <button class="icon-btn" id="refreshBtn" aria-label="刷新" title="刷新状态">⟳</button>
+    </div>
+  </header>
+  <div class="credit"><span class="ver" id="verBadge">v1.2.0</span><span>作者 <b>FuXiang</b> · 二改ExtremeGT</span></div>
+  <div class="banner error" id="bridgeBanner" hidden></div>
+
+  <section class="card hero">
+    <div class="hero-top">
+      <span class="label">USB 输入功率（实时）</span>
+      <span class="chip" id="stateChip">连接中…</span>
+    </div>
+    <div class="power"><span id="pin">--</span><span class="unit">W</span></div>
+    <div class="hero-sub">电池侧 <b id="pbat">--</b> W <span class="dotsep">·</span> <span id="bus">-- V × -- A</span></div>
+    <div class="mode-note" id="modeNote">正在读取模块状态…</div>
+    <div class="stats">
+      <div class="stat"><div class="k">当前电量</div><div class="v" id="socVal">--</div><div class="s" id="socSub">等待数据</div></div>
+      <div class="stat"><div class="k">电池温度</div><div class="v" id="tempVal">--</div><div class="s" id="tempSub">兜底阈值 --</div></div>
+      <div class="stat"><div class="k">主板温度</div><div class="v" id="boardVal">--</div><div class="s">真实读数 · 不篡改</div></div>
+      <div class="stat"><div class="k">生效限流</div><div class="v" id="effVal">--</div><div class="s" id="effSub">--</div></div>
+    </div>
+    <div class="switch-row" style="margin-top:12px;margin-bottom:0">
+      <span><b>强制接管充电电流</b><small>关闭后释放覆盖，恢复原厂温度降流</small></span>
+      <label class="switch"><input type="checkbox" id="enableToggle"><span class="slider"></span></label>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="section-head">
+      <div><h2>手动档位</h2><p>选一个档位立即生效；也可自定义 500–9800 mA</p></div>
+      <span class="mini-badge" id="manualBadge">手动</span>
+    </div>
+    <div class="preset-grid" id="presetGrid"></div>
+    <div class="custom">
+      <div class="custom-head">
+        <span>自定义电流</span>
+        <span><b id="customVal">6000</b> mA <span class="est">≈ <span id="customEst">--</span> W</span></span>
+      </div>
+      <input type="range" id="customRange" min="500" max="9800" step="100" value="6000" aria-label="自定义电流">
+      <div class="custom-row">
+        <input type="number" id="customInput" min="500" max="9800" step="50" value="6000" inputmode="numeric" aria-label="自定义电流数值">
+        <span class="unit-small">mA</span>
+        <button class="btn primary" id="applyCustom">应用自定义</button>
+      </div>
+      <div class="hint">估算功率按当前电池电压折算（电池侧）。实际功率以顶部实时读数为准。本机 fchg 硬件上限 9800 mA。</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="section-head">
+      <div><h2>自动档 · 按电量调功率</h2><p>按电量自动选阶段；点阶段标签即可展开编辑</p></div>
+      <span class="mini-badge" id="autoBadge">自动</span>
+    </div>
+    <div class="auto-current" id="autoCurrent">正在读取自动档阶段…</div>
+    <div class="stage-summary" id="autoSummary"></div>
+    <div class="auto-actions">
+      <button class="btn ghost" id="toggleAutoEdit" type="button" aria-expanded="false">✎ 编辑阶段</button>
+      <button class="btn ghost" id="addStage" type="button" hidden>＋ 添加阶段</button>
+      <button class="btn primary" id="saveAuto" type="button">保存并启用自动档</button>
+    </div>
+    <div id="autoEditor" hidden><div id="stageList"></div></div>
+    <div class="hint">点“编辑阶段”或点阶段标签即可修改任意阶段的起始电量/目标电流。从起始电量生效到下一阶段，首段必须从 0% 开始；保存后约 1 秒生效。</div>
+  </section>
+
+  <section class="card">
+    <div class="section-head">
+      <div><h2>游戏旁路供电</h2><p>vivo 原生直驱供电 · 自动识别游戏模式</p></div>
+      <span class="mini-badge" id="bypassBadge">关闭</span>
+    </div>
+    <div class="auto-current bypass-info" id="bypassInfo">正在读取旁路状态…</div>
+    <div class="seg" id="bypassSeg">
+      <button class="seg-btn" type="button" data-bpmode="off"><b>关闭</b><small>不启用旁路</small></button>
+      <button class="seg-btn" type="button" data-bpmode="on"><b>开启</b><small>有线充电时启用</small></button>
+      <button class="seg-btn" type="button" data-bpmode="auto"><b>自动</b><small>游戏模式才启用</small></button>
+    </div>
+    <div class="hint">
+      <b>自动：</b>检测到系统游戏模式（is_game_mode=1 或 current_game_package 非空）时启用原生直驱供电，退出游戏后关闭。<b>开启：</b>插原装充电器即尝试旁路。<b>关闭：</b>不启用旁路。<br>
+      旁路生效时模块会释放强制大电流，改由充电器直接给系统供电、电芯不参与大电流充电。原生直驱需要有线充电且电量 ≥20% 才生效。
+    </div>
+  </section>
+
+  <section class="card safety">
+    <div class="section-head">
+      <div><h2>安全兜底 &amp; 本机电池状态</h2><p>每台设备电池健康不同，请按本机状态设定触发/恢复温度</p></div>
+    </div>
+    <div class="auto-current battery-info" id="batteryInfo">正在读取本机电池状态（循环 / SOH / 健康度）…</div>
+    <div class="safety-form">
+      <div class="field"><label for="safetyHiInput">触发兜底温度 °C</label><input id="safetyHiInput" type="number" min="35" max="55" step="1" inputmode="numeric"></div>
+      <div class="field"><label for="safetyLoInput">恢复接管温度 °C</label><input id="safetyLoInput" type="number" min="30" max="54" step="1" inputmode="numeric"></div>
+      <button class="btn primary" id="saveSafety" type="button">保存安全阈值（实时生效）</button>
+    </div>
+    <div class="hint" id="safetyHint"></div>
+    <ul>
+      <li><b>真实温度兜底：</b>电池温度 ≥ 触发值自动释放强制、交还原厂温控；降到 ≤ 恢复值才重新接管。</li>
+      <li><b>因机而异：</b>电池循环次数、SOH、内阻、散热条件每台设备都不同，<b>没有通用的安全阈值</b>。默认 48/44°C 只是保守起点，不代表适用于所有电池；SOH 偏低或循环较多的老电池建议适当下调触发值。</li>
+      <li><b>不伪造温度：</b>只覆盖 CMS 的充电电流投票，电池/主板 NTC 仍为真实读数。</li>
+      <li><b>不修改 CPU/GPU 温控</b>；电池 NTC、过压过流、VFCS 异常退出等硬件/固件保护仍在。</li>
+      <li><b>旁路供电：</b>游戏模式启用 vivo 原生直驱，模块自动释放电流覆盖；由系统 `settings_battery_charge_director` 接管。</li>
+      <li><b>实测天花板：</b>本机原装头约 54~58W 输入 / 约 50W 电池侧；再往上会被旁路输入 6A OCP 限制，实际功率以顶部读数为准。</li>
+    </ul>
+    <details class="logbox">
+      <summary>最近一条模块日志</summary>
+      <div class="logline" id="lastLog">--</div>
+    </details>
+  </section>
+
+  <div class="footer">
+    <b>FuXiang 二改ExtremeGT</b> · 仅适配 vivo X Fold3 Pro（V2337A）<br>
+    配置 /data/adb/modules/vivo_v2337_chargeboost/config.conf · 修改实时生效
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+(function(){
+  'use strict';
+  var DEFAULT_MODDIR = '/data/adb/modules/vivo_v2337_chargeboost';
+  var moddir = DEFAULT_MODDIR;
+  var CMD_PREFIX = 'export PATH=/system/bin:/system/xbin:/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:$PATH; ';
+  var PRESETS = [
+    {ma:2500, big:'≈20W', sub:'温和护充'},
+    {ma:3500, big:'≈30W', sub:'日常均衡'},
+    {ma:4500, big:'≈40W', sub:'快速充电'},
+    {ma:6000, big:'≈50W', sub:'推荐 · 实测最优'},
+    {ma:7800, big:'7800mA', sub:'高功率请求'},
+    {ma:9800, big:'MAX', sub:'9800mA 硬件上限'}
+  ];
+  var S = {};
+  var polling = false;
+  var busy = false;
+  var connected = false;
+  var autoStages = [];
+  var autoDirty = false;
+  var autoLoadedCsv = '';
+  var autoEditOpen = false;
+  var customDirty = false;
+  var safetyDirty = false;
+  var toastTimer = 0;
+  var themeMode = window.__cbThemeMode || 'auto';
+
+  function $(id){ return document.getElementById(id); }
+  function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+  function clamp(n,a,b){ return Math.max(a,Math.min(b,n)); }
+  function num(v, fallback){ var n = Number(v); return isFinite(n) ? n : (fallback || 0); }
+
+  function toast(msg, bad){
+    var el = $('toast');
+    el.textContent = msg;
+    el.className = 'show' + (bad ? ' bad' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ el.className = ''; }, bad ? 3600 : 2400);
+  }
+
+  function updateThemeButton(){
+    var info = {auto:{ico:'◐',text:'自动',title:'跟随系统'}, light:{ico:'☀',text:'浅色',title:'浅色'}, dark:{ico:'☾',text:'深色',title:'深色'}};
+    var t = info[themeMode] || info.auto;
+    $('themeIcon').textContent = t.ico;
+    $('themeText').textContent = t.text;
+    $('themeBtn').title = '主题：' + t.title + '（点击切换）';
+    $('themeBtn').setAttribute('aria-label', '主题：' + t.title);
+  }
+
+  function setThemeMode(mode, persist){
+    if (mode !== 'auto' && mode !== 'light' && mode !== 'dark') mode = 'auto';
+    themeMode = mode;
+    window.__cbThemeMode = mode;
+    try { if (persist) localStorage.setItem('cb_theme', mode); } catch(_e){}
+    if (typeof window.__cbApplyTheme === 'function') window.__cbApplyTheme();
+    updateThemeButton();
+  }
+
+  function detectBridge(){
+    try {
+      if (window.ksu && typeof window.ksu.exec === 'function') {
+        try { if (window.ksu.info && window.ksu.info.moduleDir) moddir = String(window.ksu.info.moduleDir).replace(/\/+$/,''); } catch(_e){}
+        return window.ksu;
+      }
+    } catch(_e){}
+    try {
+      if (window.ap && typeof window.ap.exec === 'function') {
+        try { if (window.ap.info && window.ap.info.moduleDir) moddir = String(window.ap.info.moduleDir).replace(/\/+$/,''); } catch(_e){}
+        return window.ap;
+      }
+    } catch(_e){}
+    try {
+      if (window.mmrl && typeof window.mmrl.exec === 'function') {
+        try { if (window.mmrl.info && window.mmrl.info.moduleDir) moddir = String(window.mmrl.info.moduleDir).replace(/\/+$/,''); } catch(_e){}
+        return window.mmrl;
+      }
+    } catch(_e){}
+    return null;
+  }
+
+  function execCmd(cmd, timeoutMs){
+    timeoutMs = timeoutMs || 12000;
+    return new Promise(function(resolve){
+      var b = detectBridge();
+      if (!b) { resolve({errno:127, stdout:'', stderr:'未连接 KernelSU WebUI 桥接'}); return; }
+      var done = false;
+      var cb = 'cb' + Date.now() + Math.floor(Math.random()*1000000);
+      function finish(r){ if (done) return; done = true; try { delete window[cb]; } catch(_e){} resolve(r); }
+      window[cb] = function(e, o, s){ finish({errno:Number(e||0), stdout:String(o == null ? '' : o), stderr:String(s == null ? '' : s)}); };
+      setTimeout(function(){ finish({errno:124, stdout:'', stderr:'命令超时'}); }, timeoutMs);
+      try {
+        var ret = b.exec(cmd, JSON.stringify({cwd:'/'}), cb);
+        if (typeof ret === 'string' && !done) finish({errno:0, stdout:ret, stderr:''});
+      } catch(err) {
+        finish({errno:1, stdout:'', stderr:String(err && err.message ? err.message : err)});
+      }
+    });
+  }
+
+  function ctlPath(){ return moddir + '/bin/chargeboostctl.sh'; }
+
+  function runCtl(args, timeoutMs){
+    var cmd = CMD_PREFIX + "sh '" + ctlPath().replace(/'/g, "'\\''") + "' " + args;
+    return execCmd(cmd, timeoutMs).then(function(r){
+      var text = (r.stdout || '') + '\n' + (r.stderr || '');
+      var kv = parseKV(r.stdout || '');
+      var err = parseKV(r.stderr || '');
+      if (r.errno !== 0) {
+        if (err.error) throw new Error(err.error);
+        throw new Error(((r.stderr || r.stdout || '命令失败') + '').trim());
+      }
+      if (kv.error) throw new Error(kv.error);
+      return kv;
+    });
+  }
+
+  function parseKV(text){
+    var out = {};
+    String(text || '').split(/\r?\n/).forEach(function(line){
+      if (!line) return;
+      var i = line.indexOf('=');
+      if (i < 0) return;
+      out[line.slice(0,i).trim()] = line.slice(i+1);
+    });
+    return out;
+  }
+
+  function setConnected(ok, errMsg){
+    connected = ok;
+    var b = $('bridgeBanner');
+    if (ok) { b.hidden = true; return; }
+    b.hidden = false;
+    b.innerHTML = '';
+    var st = document.createElement('span');
+    st.className = 'strong';
+    st.textContent = '未连接到模块';
+    var tx = document.createElement('span');
+    tx.textContent = errMsg || '请从 KernelSU 管理器打开模块的 WebUI；当前页面也可能还在加载。';
+    b.appendChild(st); b.appendChild(tx);
+  }
+
+  function parseStages(csv){
+    var out = [];
+    String(csv || '').split(',').forEach(function(tok){
+      var p = tok.split(':');
+      if (p.length !== 2) return;
+      var st = Number(p[0]), ma = Number(p[1]);
+      if (isFinite(st) && isFinite(ma)) out.push({start:st, ma:ma});
+    });
+    return out;
+  }
+
+  function stageForSoc(stages, soc){
+    var best = null;
+    for (var i=0;i<stages.length;i++){
+      if (stages[i].start <= soc && (!best || stages[i].start > best.start)) best = stages[i];
+    }
+    return best;
+  }
+
+  function batteryVoltage(){
+    var v = num(S.battery_voltage_uv, 0) / 1e6;
+    if (!isFinite(v) || v < 3 || v > 12) v = 8.7;
+    return v;
+  }
+
+  function estimateWatts(ma){
+    return (ma / 1000) * batteryVoltage();
+  }
+
+  function fmtW(w){ if (!isFinite(w) || w <= 0) return '0.0'; return w.toFixed(1); }
+
+  function buildPresets(){
+    var grid = $('presetGrid');
+    grid.innerHTML = '';
+    PRESETS.forEach(function(p){
+      var btn = document.createElement('button');
+      btn.className = 'preset';
+      btn.type = 'button';
+      btn.dataset.ma = p.ma;
+      var big = document.createElement('div'); big.className='big'; big.textContent=p.big;
+      var ma = document.createElement('div'); ma.className='ma'; ma.textContent=p.ma+' mA';
+      var sub = document.createElement('div'); sub.className='sub'; sub.textContent=p.sub;
+      btn.appendChild(big); btn.appendChild(ma); btn.appendChild(sub);
+      btn.addEventListener('click', function(){ applyManual(p.ma); });
+      grid.appendChild(btn);
+    });
+  }
+
+  function render(s){
+    S = s;
+    var enabled = s.enabled === '1';
+    var running = s.daemon_running === '1';
+    var state = s.state || 'stopped';
+    var mode = s.mode || 'manual';
+    var soc = num(s.soc, 0);
+    var pinW = num(s.usb_voltage_uv,0) * num(s.usb_current_ua,0) / 1e12;
+    var pbatW = Math.max(0, -(num(s.battery_current_ua,0) * num(s.battery_voltage_uv,0)) / 1e12);
+
+    $('verBadge').textContent = 'v' + (s.version || '1.2.0');
+    $('pin').textContent = fmtW(pinW);
+    $('pbat').textContent = fmtW(pbatW);
+    $('bus').textContent = (num(s.usb_voltage_uv,0)/1e6).toFixed(2) + ' V × ' + (num(s.usb_current_ua,0)/1e6).toFixed(2) + ' A';
+    $('socVal').textContent = soc + '%';
+    $('socSub').textContent = (s.battery_status || '--') + ' · 电量 ' + soc + '%';
+    $('tempVal').textContent = (num(s.battery_temp_tenth,0)/10).toFixed(1) + '°C';
+    $('tempSub').textContent = '兜底 ≥' + s.safety_temp_c + '°C → 原厂';
+    $('boardVal').textContent = (num(s.board_temp_tenth,0)/10).toFixed(1) + '°C';
+    renderBatterySafety(s);
+
+    var eff = s.effective || '';
+    var m = /v=(\d+)/.exec(eff);
+    var effNameMatch = /effective=([A-Za-z0-9_]+)/.exec(eff);
+    var effName = effNameMatch ? effNameMatch[1] : '';
+    var bypassActive = String(s.bypass_flag) === '1';
+    if (effName === 'DEBUG_FORCE_CLIENT') {
+      $('effVal').textContent = (m ? m[1] : '--') + ' mA';
+      $('effVal').style.color = 'var(--accent)';
+      $('effSub').textContent = '已强制覆盖原厂限流';
+    } else if (bypassActive) {
+      $('effVal').textContent = effName || '旁路供电';
+      $('effVal').style.color = 'var(--purple)';
+      $('effSub').textContent = '原生直驱优先，模块已释放覆盖';
+    } else if (state === 'bypass' || state === 'bypass_wait') {
+      $('effVal').textContent = effName || '等待生效';
+      $('effVal').style.color = 'var(--purple)';
+      $('effSub').textContent = '旁路模式已选，等待有线充电/电量≥20%';
+    } else if (s.stock_fcc_ma) {
+      $('effVal').textContent = s.stock_fcc_ma + ' mA';
+      $('effVal').style.color = 'var(--warn)';
+      $('effSub').textContent = '原厂 USER_FCC 温控投票';
+    } else {
+      $('effVal').textContent = '--'; $('effVal').style.color = '';
+      $('effSub').textContent = running ? '等待快充握手' : '守护进程未运行';
+    }
+
+    var chip = $('stateChip');
+    var chipClass = 'chip', chipText = '待命';
+    if (!connected) { chipClass='chip bad'; chipText='未连接'; }
+    else if (state === 'bypass') { chipClass='chip bypass'; chipText='旁路供电中'; }
+    else if (state === 'bypass_wait') { chipClass='chip wait'; chipText='旁路待生效'; }
+    else if (!enabled) { chipClass='chip off'; chipText='已关闭接管'; }
+    else if (state === 'forced') { chipClass='chip ok'; chipText='强制快充中'; }
+    else if (state === 'hot_lock') { chipClass='chip warn'; chipText='高温保护 · 等待降温'; }
+    else if (state === 'idle') { chipClass='chip'; chipText='待命 · 等待原装充电器'; }
+    else if (state === 'error') { chipClass='chip bad'; chipText='守护进程异常'; }
+    else if (state === 'disabled') { chipClass='chip off'; chipText='已关闭接管'; }
+    else if (state === 'stopped') { chipClass='chip bad'; chipText='守护进程未运行'; }
+    chip.className = chipClass; chip.textContent = chipText;
+
+    var manualTarget = num(s.fcc_ma, 6000);
+    var autoList = parseStages(s.auto_stages);
+    var autoStage = stageForSoc(autoList, soc);
+    var target = mode === 'auto' && autoStage ? autoStage.ma : manualTarget;
+    var note = '';
+    if (state === 'bypass' || state === 'bypass_wait') {
+      if (bypassActive || s.bypass_flag === '1') note = '旁路供电中（原生直驱）：已释放强制大电流，充电器直接给系统供电，电池基本不参与大电流充电。';
+      else note = '旁路模式已选择（' + (s.bypass_mode === 'auto' ? '自动 · ' + (s.game_mode === '1' ? '检测到游戏模式' : '等待游戏模式') : '开启') + '），等待有线充电且电量 ≥20% 后由系统进入原生直驱。';
+    }
+    else if (!enabled) note = '强制接管已关闭：当前完全按原厂温控逻辑充电。打开上方开关可重新启用。';
+    else if (state === 'forced') {
+      if (mode === 'auto' && autoStage) {
+        var nextStarts = autoList.map(function(x){return x.start;}).filter(function(x){return x>autoStage.start;});
+        nextStarts.sort(function(a,b){return a-b;});
+        var end = nextStarts.length ? nextStarts[0]-1 : 100;
+        note = '自动档 · 当前电量 ' + soc + '% 命中 ' + autoStage.start + '%–' + end + '% 阶段 → 目标 ' + target + ' mA（电池侧约 ' + estimateWatts(target).toFixed(0) + ' W）';
+      } else {
+        note = '手动档 · 当前目标 ' + target + ' mA（电池侧约 ' + estimateWatts(target).toFixed(0) + ' W）';
+      }
+    } else if (state === 'hot_lock') {
+      note = '电池温度达到 ' + s.safety_temp_c + '°C 兜底阈值，已释放强制并交还原厂温控；降到 ≤ ' + s.safety_resume_c + '°C 后自动恢复。';
+    } else if (state === 'idle') {
+      note = '待命中：需要原装充电器（识别为 PD_PPS）才会接管。当前 USB 类型：' + (s.usb_real_type || '未连接');
+    } else if (state === 'error') {
+      note = '守护进程写入失败，请查看模块日志或重启手机。';
+    } else if (state === 'stopped') {
+      note = '守护进程未运行。重启手机或在 KernelSU 管理器重新打开模块即可由 service.sh 启动。';
+    } else {
+      note = '守护进程已启动，等待模块首次刷新状态…';
+    }
+    $('modeNote').textContent = note;
+
+    // enable switch
+    var toggle = $('enableToggle');
+    if (document.activeElement !== toggle || !busy) toggle.checked = enabled;
+
+    // manual presets
+    document.querySelectorAll('.preset').forEach(function(btn){
+      var ma = Number(btn.dataset.ma);
+      btn.classList.toggle('active', enabled && mode === 'manual' && manualTarget === ma);
+    });
+    $('manualBadge').classList.toggle('on', enabled && mode === 'manual');
+    $('autoBadge').classList.toggle('on', enabled && mode === 'auto');
+
+    if (!customDirty) {
+      $('customRange').value = String(manualTarget);
+      $('customInput').value = String(manualTarget);
+      $('customVal').textContent = String(manualTarget);
+      $('customEst').textContent = estimateWatts(manualTarget).toFixed(0);
+    } else {
+      updateCustomLabelsOnly();
+    }
+
+    // auto editor: only reload from status when user has not made unsaved edits
+    var statusCsv = String(s.auto_stages || '');
+    if (!autoDirty && statusCsv !== autoLoadedCsv) {
+      autoStages = parseStages(statusCsv);
+      autoLoadedCsv = statusCsv;
+      renderStageEditor();
+    }
+    renderAutoCurrent(s, autoList, autoStage, mode, soc);
+    renderStageSummary(s);
+    renderBypass(s, state, bypassActive);
+
+    $('lastLog').textContent = s.last_log || '--';
+  }
+
+  function renderAutoCurrent(s, activeList, activeStage, mode, soc){
+    var el = $('autoCurrent');
+    if (!activeList.length || !activeStage) { el.textContent = '暂无有效自动档阶段，请在下方添加。'; return; }
+    var starts = activeList.map(function(x){return x.start;}).sort(function(a,b){return a-b;});
+    var end = 100;
+    for (var i=0;i<starts.length;i++){ if (starts[i] > activeStage.start) { end = starts[i]-1; break; } }
+    if (mode === 'auto') {
+      el.innerHTML = '';
+      el.appendChild(document.createTextNode('当前电量 '));
+      var b1 = document.createElement('b'); b1.textContent = soc + '%';
+      el.appendChild(b1); el.appendChild(document.createTextNode(' 命中阶段 '));
+      var b2 = document.createElement('b'); b2.textContent = activeStage.start + '%–' + end + '%';
+      el.appendChild(b2); el.appendChild(document.createTextNode(' → 目标 '));
+      var b3 = document.createElement('b'); b3.textContent = activeStage.ma + ' mA';
+      el.appendChild(b3); el.appendChild(document.createTextNode('（电池侧约 ' + estimateWatts(activeStage.ma).toFixed(0) + ' W）'));
+    } else {
+      el.textContent = '当前为手动档 ' + (s.fcc_ma || '--') + ' mA。点下方“保存并启用自动档”后，将按电量阶段自动切换。';
+    }
+  }
+
+  function updateCustomLabelsOnly(){
+    var v = clamp(Math.round(num($('customRange').value, 6000) / 10) * 10, 500, 9800);
+    $('customVal').textContent = String(v);
+    $('customEst').textContent = estimateWatts(v).toFixed(0);
+  }
+
+  function renderBypass(s, state, bypassActive){
+    var bpm = s.bypass_mode || 'off';
+    var badge = $('bypassBadge');
+    var labels = {off:'关闭', on:'开启', auto:'自动'};
+    badge.textContent = labels[bpm] || '关闭';
+    badge.classList.toggle('on', bpm !== 'off');
+    document.querySelectorAll('.seg-btn').forEach(function(btn){
+      btn.classList.toggle('active', btn.dataset.bpmode === bpm);
+    });
+    var info = $('bypassInfo');
+    info.innerHTML = '';
+    function addText(t){ info.appendChild(document.createTextNode(t)); }
+    function addB(t, color){ var b=document.createElement('b'); b.textContent=t; if(color) b.style.color=color; info.appendChild(b); }
+    if (bypassActive || String(s.bypass_flag) === '1') {
+      addText('旁路供电中：原生直驱已生效 · flag='); addB('1','var(--violet)');
+      addText(' · 电池不参与大电流充电，模块已释放强制电流覆盖。');
+    } else if (bpm === 'on') {
+      addText('已选择「开启」：等待有线充电且电量 ≥20% 后由系统进入原生直驱。');
+      addText(' 当前 native_director=' + (s.native_director || '--') + ' · flag=' + (s.bypass_flag || '0'));
+    } else if (bpm === 'auto') {
+      if (s.game_mode === '1') {
+        addText('自动模式：检测到游戏模式');
+        if (s.game_package) addText('（' + s.game_package + '）');
+        addText(' → 正在启用原生旁路，等待系统生效…');
+      } else {
+        addText('自动模式：未检测到游戏模式（is_game_mode=0 / 无 current_game_package），旁路待命。');
+      }
+      addText(' native_director=' + (s.native_director || '--') + ' · flag=' + (s.bypass_flag || '0'));
+    } else {
+      addText('已关闭：不启用旁路充电。 native_director=' + (s.native_director || '--') + ' · flag=' + (s.bypass_flag || '0'));
+    }
+  }
+
+  function renderBatterySafety(s){
+    var sohRaw = String(s.battery_soh == null ? '' : s.battery_soh).trim();
+    var cycRaw = String(s.cycle_count == null ? '' : s.cycle_count).trim();
+    var soh = (sohRaw !== '' && isFinite(Number(sohRaw))) ? Number(sohRaw) : -1;
+    var cyc = (cycRaw !== '' && isFinite(Number(cycRaw))) ? Number(cycRaw) : -1;
+    var parts = [];
+    if (cyc >= 0) parts.push('循环 ' + cyc + ' 次');
+    if (soh >= 0) parts.push('SOH ' + soh + '%');
+    if (s.battery_health) parts.push('健康度 ' + s.battery_health);
+    var rec = -1;
+    if (soh >= 0 || cyc >= 0) {
+      if ((soh >= 0 && soh < 80) || (cyc >= 0 && cyc >= 800)) rec = 44;
+      else if ((soh >= 0 && soh < 90) || (cyc >= 0 && cyc >= 500)) rec = 46;
+      else rec = 48;
+    }
+    var info = $('batteryInfo');
+    if (parts.length) {
+      info.textContent = '本机电池实测：' + parts.join(' · ') + (rec > 0 ? '　参考建议兜底 ≤ ' + rec + '°C（按本机 SOH/循环粗估，仅供参考）' : '');
+    } else {
+      info.textContent = '本机未读到完整电池健康数据（cycle_count / soh）；请以实际温度和体感为准自行设定兜底。';
+    }
+    var hiNow = String(s.safety_temp_c == null ? '' : s.safety_temp_c);
+    var loNow = String(s.safety_resume_c == null ? '' : s.safety_resume_c);
+    if (!safetyDirty) {
+      $('safetyHiInput').value = hiNow;
+      $('safetyLoInput').value = loNow;
+    }
+    $('safetyHint').textContent = '当前：电池 ≥ ' + hiNow + '°C 释放强制 → ≤ ' + loNow + '°C 恢复接管。每台设备的电池循环、SOH、内阻与散热条件都不同，没有通用阈值；默认 48/44°C 只是保守起点，请按本机状态自行调整。可调范围：触发 35~55°C，恢复 30°C~触发值-1。';
+  }
+
+  function setAutoEdit(open){
+    autoEditOpen = !!open;
+    var ed = $('autoEditor');
+    var add = $('addStage');
+    var btn = $('toggleAutoEdit');
+    if (ed) ed.hidden = !autoEditOpen;
+    if (add) add.hidden = !autoEditOpen;
+    if (btn) {
+      btn.textContent = autoEditOpen ? '收起编辑' : '✎ 编辑阶段';
+      btn.setAttribute('aria-expanded', autoEditOpen ? 'true' : 'false');
+    }
+    if (autoEditOpen) renderStageEditor();
+  }
+
+  function renderStageSummary(s){
+    var box = $('autoSummary');
+    if (!box) return;
+    box.innerHTML = '';
+    if (!autoStages.length) {
+      var empty = document.createElement('span');
+      empty.className = 'hint';
+      empty.textContent = '暂无阶段，点“编辑阶段”添加';
+      box.appendChild(empty);
+      return;
+    }
+    var soc = num(s.soc, 0);
+    var active = stageForSoc(autoStages, soc);
+    autoStages.forEach(function(st, idx){
+      var next = (idx + 1 < autoStages.length) ? autoStages[idx+1].start : 100;
+      var chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'stage-chip' + (s.mode === 'auto' && active === st ? ' hit' : '');
+      chip.title = '点击编辑阶段 ' + (idx + 1);
+      var b = document.createElement('b');
+      b.textContent = st.start + '–' + (next > st.start ? (next - 1) : st.start) + '%';
+      chip.appendChild(b);
+      chip.appendChild(document.createTextNode(' ' + st.ma + ' mA'));
+      chip.addEventListener('click', function(){
+        setAutoEdit(true);
+        var rows = document.querySelectorAll('#stageList .stage-row');
+        if (rows[idx]) rows[idx].scrollIntoView({behavior:'smooth', block:'center'});
+      });
+      box.appendChild(chip);
+    });
+  }
+
+  function renderStageEditor(){
+    autoStages.sort(function(a,b){ return a.start - b.start; });
+    var box = $('stageList');
+    box.innerHTML = '';
+    if (!autoStages.length) {
+      var empty = document.createElement('div'); empty.className='hint';
+      empty.textContent = '还没有阶段，请点击“＋ 添加阶段”。';
+      box.appendChild(empty);
+      renderStageSummary(S);
+      return;
+    }
+    var activeSoc = num(S.soc, 0);
+    var active = stageForSoc(autoStages, activeSoc);
+    autoStages.forEach(function(st, idx){
+      var next = (idx + 1 < autoStages.length) ? autoStages[idx+1].start : 100;
+      var row = document.createElement('div');
+      row.className = 'stage-row' + (S.mode === 'auto' && active === st ? ' current-hit' : '');
+      row.dataset.idx = idx;
+
+      var range = document.createElement('div'); range.className = 'stage-range';
+      var rng = document.createElement('div'); rng.className = 'rng';
+      rng.textContent = st.start + '% – ' + (next > st.start ? (next - 1) : (st.start)) + '%';
+      var est = document.createElement('div'); est.className = 'est';
+      est.textContent = '电池侧约 ' + estimateWatts(st.ma).toFixed(0) + ' W';
+      range.appendChild(rng); range.appendChild(est);
+
+      var fields = document.createElement('div'); fields.className='stage-fields';
+
+      var f1 = document.createElement('div'); f1.className='field';
+      var l1 = document.createElement('label'); l1.textContent = '起始 %';
+      var i1 = document.createElement('input');
+      i1.type='number'; i1.min='0'; i1.max='99'; i1.step='1'; i1.value=String(st.start);
+      i1.className='stage-start'; i1.inputMode='numeric';
+      if (idx === 0) { i1.disabled = true; i1.title = '第一阶段固定从 0% 开始'; }
+      i1.addEventListener('change', function(){
+        var v = Math.round(num(i1.value, st.start));
+        st.start = clamp(v, 0, 99);
+        autoDirty = true;
+        renderStageEditor();
+      });
+      f1.appendChild(l1); f1.appendChild(i1);
+
+      var f2 = document.createElement('div'); f2.className='field';
+      var l2 = document.createElement('label'); l2.textContent = '目标 mA';
+      var i2 = document.createElement('input');
+      i2.type='number'; i2.min='500'; i2.max='9800'; i2.step='100'; i2.value=String(st.ma);
+      i2.className='stage-ma'; i2.inputMode='numeric';
+      i2.addEventListener('change', function(){
+        var v = Math.round(num(i2.value, st.ma));
+        st.ma = clamp(v, 500, 9800);
+        autoDirty = true;
+        renderStageEditor();
+      });
+      f2.appendChild(l2); f2.appendChild(i2);
+
+      var del = document.createElement('button'); del.type='button'; del.className='del-btn'; del.textContent='✕';
+      del.title = idx === 0 ? '第一阶段不可删除' : '删除此阶段';
+      del.disabled = idx === 0;
+      del.addEventListener('click', function(){
+        if (idx === 0) return;
+        autoStages.splice(idx, 1);
+        autoDirty = true;
+        renderStageEditor();
+      });
+
+      fields.appendChild(f1); fields.appendChild(f2); fields.appendChild(del);
+      row.appendChild(range); row.appendChild(fields);
+      box.appendChild(row);
+    });
+    renderStageSummary(S);
+  }
+
+  async function refreshStatus(){
+    if (polling) return;
+    polling = true;
+    try {
+      var s = await runCtl('status', 10000);
+      setConnected(true);
+      render(s);
+    } catch(e) {
+      if (!detectBridge()) setConnected(false, '当前页面没有 window.ksu 桥接。请从 KernelSU 管理器里打开本模块的 WebUI。');
+      else setConnected(false, '读取状态失败：' + (e && e.message ? e.message : e));
+    } finally {
+      polling = false;
+    }
+  }
+
+  async function applyManual(ma){
+    if (busy) return;
+    ma = Math.round(Number(ma));
+    if (!isFinite(ma) || ma < 500 || ma > 9800) { toast('电流需在 500–9800 mA', true); return; }
+    busy = true;
+    try {
+      await runCtl('set ' + ma);
+      customDirty = false;
+      toast('已切换到 ' + ma + ' mA 手动档，约 1 秒内生效');
+      await sleep(1200);
+      await refreshStatus();
+    } catch(e) { toast('设置失败：' + (e && e.message ? e.message : e), true); }
+    finally { busy = false; }
+  }
+
+  async function applyCustom(){
+    if (busy) return;
+    var v = Math.round(Number($('customInput').value));
+    if (!isFinite(v) || v < 500 || v > 9800) { toast('自定义电流需在 500–9800 mA', true); return; }
+    await applyManual(v);
+  }
+
+  async function saveAuto(){
+    if (busy) return;
+    var stages = autoStages.map(function(st){ return {start: Math.round(Number(st.start)), ma: Math.round(Number(st.ma))}; });
+    if (!stages.length) { toast('请至少添加一个阶段', true); return; }
+    stages.sort(function(a,b){ return a.start - b.start; });
+    if (stages[0].start !== 0) { toast('第一个阶段必须从 0% 开始', true); return; }
+    for (var i=0;i<stages.length;i++){
+      var x = stages[i];
+      if (!isFinite(x.start) || x.start < 0 || x.start > 99 || !isFinite(x.ma) || x.ma < 500 || x.ma > 9800) {
+        toast('第 ' + (i+1) + ' 个阶段数值超出范围', true); return;
+      }
+      if (i > 0 && x.start <= stages[i-1].start) {
+        toast('起始电量不能重复：第 ' + (i+1) + ' 阶段', true); return;
+      }
+    }
+    var csv = stages.map(function(st){ return st.start + ':' + st.ma; }).join(',');
+    busy = true;
+    try {
+      await runCtl("set_auto '" + csv + "'");
+      autoStages = stages;
+      autoDirty = false;
+      autoLoadedCsv = '';
+      setAutoEdit(false);
+      toast('已保存并启用自动档，约 1 秒内生效');
+      await sleep(1200);
+      await refreshStatus();
+    } catch(e) { toast('保存失败：' + (e && e.message ? e.message : e), true); }
+    finally { busy = false; }
+  }
+
+  async function applyBypass(mode){
+    if (busy) return;
+    if (mode !== 'off' && mode !== 'on' && mode !== 'auto') return;
+    busy = true;
+    try {
+      await runCtl('set_bypass ' + mode);
+      var labels = {off:'关闭', on:'开启', auto:'自动'};
+      toast('旁路充电已设为：' + labels[mode] + '，约 1 秒内生效');
+      await sleep(1300);
+      await refreshStatus();
+    } catch(e) { toast('设置旁路失败：' + (e && e.message ? e.message : e), true); }
+    finally { busy = false; }
+  }
+
+  async function saveSafety(){
+    if (busy) return;
+    var hi = Math.round(Number($('safetyHiInput').value));
+    var lo = Math.round(Number($('safetyLoInput').value));
+    if (!isFinite(hi) || hi < 35 || hi > 55) { toast('触发兜底温度需在 35~55°C', true); return; }
+    if (!isFinite(lo) || lo < 30 || lo >= hi) { toast('恢复温度需在 30°C 到触发温度-1°C 之间', true); return; }
+    busy = true;
+    try {
+      await runCtl('set_safety ' + hi + ' ' + lo);
+      safetyDirty = false;
+      toast('安全阈值已保存：' + hi + '°C 触发 / ' + lo + '°C 恢复');
+      await sleep(1200);
+      await refreshStatus();
+    } catch(e) { toast('保存失败：' + (e && e.message ? e.message : e), true); }
+    finally { busy = false; }
+  }
+
+  function setup(){
+    buildPresets();
+    setThemeMode(themeMode, false);
+    $('themeBtn').addEventListener('click', function(){
+      var order = ['auto', 'light', 'dark'];
+      var next = order[(order.indexOf(themeMode) + 1) % order.length];
+      setThemeMode(next, true);
+      var labels = {auto:'跟随系统', light:'浅色', dark:'深色'};
+      toast('主题：' + labels[next]);
+    });
+    $('refreshBtn').addEventListener('click', function(){ refreshStatus(); });
+    $('customRange').addEventListener('input', function(){
+      customDirty = true;
+      $('customInput').value = $('customRange').value;
+      updateCustomLabelsOnly();
+    });
+    $('customInput').addEventListener('input', function(){
+      customDirty = true;
+      var v = clamp(Math.round(num($('customInput').value, 500)), 500, 9800);
+      $('customRange').value = String(v);
+      updateCustomLabelsOnly();
+    });
+    $('applyCustom').addEventListener('click', applyCustom);
+    $('saveAuto').addEventListener('click', saveAuto);
+    $('toggleAutoEdit').addEventListener('click', function(){
+      setAutoEdit(!autoEditOpen);
+      if (autoEditOpen) {
+        var ed = $('autoEditor');
+        if (ed && ed.scrollIntoView) ed.scrollIntoView({behavior:'smooth', block:'nearest'});
+      }
+    });
+    $('safetyHiInput').addEventListener('input', function(){ safetyDirty = true; });
+    $('safetyLoInput').addEventListener('input', function(){ safetyDirty = true; });
+    $('saveSafety').addEventListener('click', saveSafety);
+    document.querySelectorAll('.seg-btn').forEach(function(btn){
+      btn.addEventListener('click', function(){ applyBypass(btn.dataset.bpmode); });
+    });
+    $('addStage').addEventListener('click', function(){
+      if (!autoStages.length) {
+        autoStages = [{start:0, ma:4500}];
+        autoDirty = true;
+        renderStageEditor();
+        return;
+      }
+      var sorted = autoStages.slice().sort(function(a,b){return a.start-b.start;});
+      var last = sorted[sorted.length-1];
+      if (last.start >= 99) { toast('最后一个阶段已从 99% 开始，无法再添加', true); return; }
+      var ns = last.start + Math.max(1, Math.floor((100 - last.start) / 2));
+      ns = Math.min(99, ns);
+      if (ns <= last.start) { toast('无法添加更多阶段', true); return; }
+      autoStages.push({start: ns, ma: last.ma});
+      autoDirty = true;
+      renderStageEditor();
+      var rows = document.querySelectorAll('.stage-row');
+      if (rows.length) rows[rows.length-1].scrollIntoView({behavior:'smooth', block:'center'});
+    });
+    $('enableToggle').addEventListener('change', async function(){
+      if (busy) { refreshStatus(); return; }
+      busy = true;
+      var want = $('enableToggle').checked;
+      try {
+        await runCtl(want ? 'enable' : 'disable');
+        toast(want ? '已启用强制接管' : '已关闭强制接管，恢复原厂温控');
+        await sleep(1200);
+        await refreshStatus();
+      } catch(e) { toast('操作失败：' + (e && e.message ? e.message : e), true); refreshStatus(); }
+      finally { busy = false; }
+    });
+    // initial status
+    refreshStatus();
+    setInterval(function(){ if (!document.hidden && !busy) refreshStatus(); }, 2000);
+    document.addEventListener('visibilitychange', function(){ if (!document.hidden) refreshStatus(); });
+    // if bridge is not injected yet, keep trying periodically
+    var bridgeWait = setInterval(function(){
+      if (detectBridge()) { clearInterval(bridgeWait); refreshStatus(); }
+    }, 1000);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup);
+  else setup();
+})();
+</script>
+</body>
+</html>

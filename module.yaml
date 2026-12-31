@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/KernelSU-Modules/tools/main/schemas/module.schema.json
+# KernelSU Modules metadata for vivo_v2337_chargeboost.
+# version / versionCode come from module/module.prop inside the release ZIP.
+schemaVersion: 1
+id: vivo_v2337_chargeboost
+name: vivo X Fold3 Pro 去温控快充
+summary: "FuXiang 二改ExtremeGT：vivo X Fold3 Pro（V2337A）WebUI 多档位 / 自动电量阶段快充，支持游戏旁路供电与可调安全兜底。"
+description: README.md
+license: GPL-3.0-only
+homepage: https://github.com/GanFanXiang/vivo_v2337_chargeboost
+support: https://github.com/GanFanXiang/vivo_v2337_chargeboost/issues
+tags: [charging, battery, webui, vivo, kernelsu]
+icon: assets/icon.png
+metamodule: false
+
+authors:
+  - name: FuXiang
+    url: https://github.com/GanFanXiang
+
+compatibility:
+  androidMinApi: 34
+  architectures: [arm64-v8a]
+
+release:
+  assetPattern: "vivo_v2337_chargeboost-*.zip"

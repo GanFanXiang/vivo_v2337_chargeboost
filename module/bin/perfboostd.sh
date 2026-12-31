@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # vivo X Fold3 Pro (V2337A) performance thermal-control bypass daemon.
 # Author: FuXiang / 二改ExtremeGT
-# Version: v1.6.0 (adaptive power-saving patrol; write-failure logging)
+# Version: v1.7.0 (adaptive power-saving patrol; write-failure logging)
 #
 # Always enabled after the module is installed (no user switch).
 #
@@ -154,7 +154,7 @@ echo $$ > "$PIDFILE"
 setup_wait
 rotate_log
 detect_perf_cdevs
-log "v1.6.0 perfboost started: always-on performance de-thermal; awake=${INTERVAL}s fast=${FAST_INTERVAL}s screen-off=${SLEEP_INTERVAL}s cdevs=${PERF_COUNT} [$PERF_NAMES]"
+log "v1.7.0 perfboost started: always-on performance de-thermal; awake=${INTERVAL}s fast=${FAST_INTERVAL}s screen-off=${SLEEP_INTERVAL}s cdevs=${PERF_COUNT} [$PERF_NAMES]"
 
 if set_thermal_override; then
   OVERRIDE_OK=1

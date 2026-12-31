@@ -3,7 +3,7 @@
 **English (default) | [简体中文](README.zh-CN.md)**
 
 **Author: FuXiang · 二改ExtremeGT (modified from ExtremeGT)**
-Version: v1.6.0 · Tested on: OriginOS 7 / Android 17 / kernel 6.1.172 (UI additions verified by offline runtime tests; phone-side display pending ADB)
+Version: v1.7.0 · Tested on: OriginOS 7 / Android 17 / kernel 6.1.172 (v1.6–v1.7 changes verified by offline tests; phone deployment pending ADB)
 
 Source: <https://github.com/GanFanXiang/vivo_v2337_chargeboost> · License: [GPL-3.0-only](LICENSE)
 
@@ -140,7 +140,7 @@ When healthy: `Thermal Status: 0` and `IsStatusOverride: true`. Stopping the dae
 
 * **Safe config parser:** `config.conf` is parsed line by line as known `KEY=value` entries and is never executed as shell code. A missing, unreadable, malformed or missing-`ENABLE` config fails safe to `ENABLE=0`; only exact `ENABLE=1` can arm takeover. Atomic writes (temp+rename) are retained.
 * **Manual-mode full-charge guard:** defaults `SOC_SAFE_START=90`, `SOC_SAFE_MA=2500` — in manual mode, from 90% SOC the requested current is capped at ≤2500mA. Set `SOC_SAFE_MA=0` to disable; auto mode keeps its own stages.
-* **No empty-charger match:** an empty `usb_real_type` is never eligible; `Charging` + online + a non-empty explicitly allowed type are required.
+* **Real-charger check:** `Charging` + online + a non-empty type other than `SDP`/`Unknown` are required. The v1.7.0 charger-type whitelist is removed: all real wired chargers (PD_PPS/PD/DCP/QC/…) are eligible; old `ALLOWED_TYPES` is ignored.
 * **Signed temperature parsing:** negative battery temperatures are parsed correctly instead of being coerced to 0.
 * **Override re-arm:** while active, every loop re-reads `force_active` and `force_val`; if stock/kernel clears or rewrites them, the target and active flag are re-applied and a throttled `REARM` event is logged. Failure releases the override and reports error (never silently assumes still active).
 * **Write-failure visibility:** `perfboostd` logs failed cooling-node/GPU/`peak_profile` writes at most once per 10 minutes instead of dropping them silently.
@@ -196,7 +196,7 @@ Both daemons remain resident as the control fallback (the vendor rewrites coolin
 * `MODE=manual`: `manual` or `auto`
 * `FCC_MA=6000`: manual target current in mA (500–9800)
 * `AUTO_STAGES="0:4500,20:5500,40:6000,60:5000,75:4000,90:2500"`: auto-mode stages
-* `ALLOWED_TYPES="PD_PPS"`: only acts on this USB type reported for the stock charger; a computer SDP is ignored
+* **Charger type (v1.7.0):** no type whitelist — any real wired charger is accepted when online + Charging; `SDP`, `Unknown` and empty type are excluded. Older `ALLOWED_TYPES=…` config is ignored and harmless.
 * `BYPASS_MODE=off`: game bypass tri-state `off / on / auto`
 * `SAFETY_TEMP_C=48` / `SAFETY_RESUME_C=44`: real battery temperature cutoff (adjustable in WebUI; `SAFETY_TEMP_C=0` disables the cutoff — not recommended; defaults are only a conservative start)
 * `HEARTBEAT_SEC=0`: optional periodic charge log interval. Default 0 = off, logs are event-only (see Logging below). Set a positive value (minimum 5 seconds) only while debugging.
@@ -204,7 +204,7 @@ Both daemons remain resident as the control fallback (the vendor rewrites coolin
 
 ## Install / update
 
-1. KernelSU Manager → Modules → Install from storage: the latest release ZIP (for v1.6.0: `vivo_v2337_chargeboost-160-v1.6.0.zip`). If an old standalone `battctl` module is installed, remove/disable it before installing this merged module.
+1. KernelSU Manager → Modules → Install from storage: the latest release ZIP (for v1.7.0: `vivo_v2337_chargeboost-170-v1.7.0.zip`). If an old standalone `battctl` module is installed, remove/disable it before installing this merged module.
 2. **Jailbreak / late-load mode: use soft reboot only** (a hard reboot loses root and requires re-jailbreaking). After updating, soft-reboot; if the daemons are not running afterwards, run `sh /data/adb/modules/vivo_v2337_chargeboost/service.sh` in a root shell, or use your jailbreak tool to reload KernelSU. Once late-load completes and the module is mounted, `service.sh` starts both the charge daemon and the performance thermal-bypass daemon automatically (no manual action). Devices with persistent root start them at `late_start` on boot.
 3. Performance thermal bypass is automatic after flashing/root reload — no switch. Use the WebUI to tune charge levels when charging with the stock charger. Logs: `/data/adb/modules/vivo_v2337_chargeboost/chargeboost.log` and `perfboost.log`.
 
@@ -256,6 +256,7 @@ The force override only exists while the module runs; the kernel debugfs state i
 
 > From v1.3.2 onward, every changelog entry is provided in both Simplified Chinese and English.
 
+* v1.7.0: Removed the charger-type whitelist — all real wired chargers are accepted on online + Charging; SDP/Unknown/empty excluded; old `ALLOWED_TYPES` ignored. Temperature safety and manual ≥90% limit unchanged. Offline tests pass; phone deployment pending ADB. / 取消充电器类型白名单，所有真实有线充电器接管；SDP/Unknown/空类型排除；旧ALLOWED_TYPES忽略；温度兜底与手动≥90%限流不变。离线测试通过，手机待部署。
 * v1.6.0: “This charge” statistics card adds live **full-charge capacity** from `battery/charge_full` (equivalent full-device mAh + `charge_full_design` mAh and percentage; raw µAh kept in ctl status) and **battery-side energy ratio** (battery energy / input energy with both Wh values). Added explicit notes that the gauge full-charge capacity is learned and energy share is not strict Coulombic efficiency. Offline shell/JS checks and WebUI runtime tests pass; phone display not yet verified because ADB was offline. / 「本次充电」统计卡新增实时**满充容量**（`battery/charge_full` 折算全机等效mAh + 设计容量mAh与占比；ctl status保留原始µAh）和**电池侧能量占比**（电池侧/输入，附两者Wh）。新增口径说明：满充容量为电量计学习值，能量占比不是严格库仑效率。离线脚本/JS检查与WebUI运行时测试通过；因ADB离线，手机实屏尚未验证。
 * v1.5.1: Corrected battctl original author attribution to Desperado. No runtime behavior change. / 更正 battctl 原项目作者署名为 Desperado，运行逻辑无变化。
 * v1.5.0: Merged battctl into the same module/WebUI: 45 original memory-only battery-voltage `.o` variants + source, unified card (top CV/FFC stage, bottom shutdown/term cutoff, cycle/temp estimate), root backend with atomic state, lock and insmod/rmmod verification, event-only battctl log; default disabled, uninstall executes rmmod restore. On phones with `android_lkm_module_guard`, an explicit opt-in marker `/data/adb/battctl/allow_guard_bypass` lets the backend temporarily unload ONLY that guard via a bundled AArch32 compat `delete_module` helper (no kernel-memory patch; not created by default). Real-device verified: guard unload via compat, battctl default load/unload, user's saved d/200 applied and sysfs shutdown threshold seen changing 3100→2900mV, override restored on unload. Safety fixes: never execute config as code; missing/unreadable/malformed config fails safe ENABLE=0; manual high-SOC cap 90%→≤2500mA; empty rtype rejected; signed temperature; force_active/force_val auto-REARM; perf write failures logged (10min throttle); PID cmdline validation in service/uninstall/ctl; complete uninstall cleanup; V2337A model guard. WebUI poll interval 2s→4s. / 合并 battctl…；另对 `android_lkm_module_guard` 系统提供显式 marker opt-in，用内置 AArch32 compat `delete_module` 小工具仅临时卸载该 guard（不改内核内存，默认不启用），真机已验证加载/卸载及 d/200 阈值。

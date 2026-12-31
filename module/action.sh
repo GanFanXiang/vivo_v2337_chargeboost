@@ -5,7 +5,7 @@ case "$MODDIR" in /*) ;; *) MODDIR=/data/adb/modules/vivo_v2337_chargeboost ;; e
 
 echo "=== vivo X Fold3 Pro (V2337A) 快充与性能去温控 · FuXiang 二改ExtremeGT ==="
 if [ -f "$MODDIR/config.conf" ]; then
-  grep -E '^(ENABLE|MODE|FCC_MA|AUTO_STAGES|BYPASS_MODE|ALLOWED_TYPES|SAFETY_TEMP_C|SAFETY_RESUME_C|HEARTBEAT_SEC)=' "$MODDIR/config.conf"
+  grep -E '^(ENABLE|MODE|FCC_MA|AUTO_STAGES|BYPASS_MODE|SOC_SAFE_START|SOC_SAFE_MA|SAFETY_TEMP_C|SAFETY_RESUME_C|HEARTBEAT_SEC)=' "$MODDIR/config.conf"
 fi
 echo "提示：功率档位/自动档/游戏旁路请在 KernelSU Manager 的模块 WebUI 中设置。"
 echo "--- 守护进程 ---"

@@ -3,7 +3,7 @@
 [English (default)](README.md) | **简体中文**
 
 **作者：FuXiang　二改ExtremeGT**
-版本：v1.6.0　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172（新增UI已通过离线运行时测试；手机实屏待ADB连接后验证）
+版本：v1.7.0　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172（v1.6–v1.7 改动已通过离线测试；手机部署待ADB连接后验证）
 
 开源仓库：<https://github.com/GanFanXiang/vivo_v2337_chargeboost>　·　许可证：[GPL-3.0-only](LICENSE)
 
@@ -141,7 +141,7 @@ dumpsys thermalservice | grep -E 'IsStatusOverride|Thermal Status:'
 
 * **配置安全解析：** `config.conf` 按行只识别已知 `KEY=value`，不再当 shell 代码执行。缺失、不可读、语法损坏或缺少合法 `ENABLE` 时 fail-safe `ENABLE=0`；只有严格 `ENABLE=1` 才能接管。保留 tmp+rename 原子写入。
 * **手动档满电保护：** 默认 `SOC_SAFE_START=90` / `SOC_SAFE_MA=2500`，手动档从90%起目标电流不超过2500mA。`SOC_SAFE_MA=0` 可关闭；自动档仍由自己的阶段控制。
-* **空充电类型不会误匹配：** `usb_real_type` 为空直接不接管；必须 online + Charging + 非空且明确在 `ALLOWED_TYPES` 中。
+* **真实充电器判断：** 必须 online + Charging + 非空且不是 `SDP`/`Unknown`。v1.7.0 取消充电器类型白名单：任意真实有线充电器（PD_PPS/PD/DCP/QC…）都接管；旧 `ALLOWED_TYPES` 配置被忽略。
 * **负温度解析：** 负值电池温度正确按有符号整数解析，不再被强行变成0。
 * **覆盖自动重接管：** 生效期间每轮重读 `force_active` 与 `force_val`；若被内核/原厂清掉或改写，立即重写目标与使能标志并记录限频 `REARM` 事件；重写失败则释放覆盖并报错，不再默默假设仍生效。
 * **写失败可见：** `perfboostd` 对冷却节点/GPU/`peak_profile` 写失败每项最多10分钟记录一次，不再静默忽略。
@@ -197,7 +197,7 @@ sh /data/adb/modules/vivo_v2337_chargeboost/bin/battctlctl.sh unload
 * `MODE=manual`：manual 手动档；auto 自动档
 * `FCC_MA=6000`：手动档目标电流 mA（500~9800）
 * `AUTO_STAGES="0:4500,20:5500,40:6000,60:5000,75:4000,90:2500"`：自动档阶段
-* `ALLOWED_TYPES="PD_PPS"`：只对原装充电器这个 USB 识别类型生效，电脑 SDP 不接管
+* **充电器类型（v1.7.0）：** 取消类型白名单——任意真实有线充电器 online + Charging 即接管；`SDP`、`Unknown`、空类型不接管。旧 `ALLOWED_TYPES=…` 配置会被忽略，不影响使用。
 * `BYPASS_MODE=off`：游戏旁路三态 `off / on / auto`
 * `SAFETY_TEMP_C=48` / `SAFETY_RESUME_C=44`：真实电池温度兜底（WebUI 可调；`SAFETY_TEMP_C=0` 关闭兜底，不建议；默认仅作保守起点）
 * `HEARTBEAT_SEC=0`：可选的充电周期日志间隔；默认 0 关闭，只写事件日志（见下方“日志”）。仅排错时设为 >0 的秒数（最小 5）。
@@ -205,7 +205,7 @@ sh /data/adb/modules/vivo_v2337_chargeboost/bin/battctlctl.sh unload
 
 ## 安装 / 更新
 
-1. KernelSU Manager → 模块 → 从存储安装最新版 ZIP（v1.6.0 为 `vivo_v2337_chargeboost-160-v1.6.0.zip`）。若安装过旧独立 `battctl` 模块，请先移除/停用，再刷入这个合并版。
+1. KernelSU Manager → 模块 → 从存储安装最新版 ZIP（v1.7.0 为 `vivo_v2337_chargeboost-170-v1.7.0.zip`）。若安装过旧独立 `battctl` 模块，请先移除/停用，再刷入这个合并版。
 2. **越狱 / late-load 模式只能用软重启**（硬重启会掉 root，需要重新越狱）：更新后执行软重启；若软重启后守护进程未起来，可在 root shell 执行 `sh /data/adb/modules/vivo_v2337_chargeboost/service.sh`，或者用越狱工具重新加载 KernelSU。晚加载完成并挂载模块后 `service.sh` 会自动启动充电守护进程与性能去温控守护进程（无需手动再点）。普通常驻 root 的手机会在开机 `late_start` 自动启动。
 3. 性能去温控刷入重启后自动生效，无开关；用原装充电器充电时打开模块 WebUI 调节充电档位。日志：`/data/adb/modules/vivo_v2337_chargeboost/chargeboost.log` 与 `perfboost.log`。
 
@@ -257,6 +257,7 @@ sh /data/adb/modules/vivo_v2337_chargeboost/bin/battctlctl.sh off
 
 > 从 v1.3.2 起，每个版本的更新日志同时提供简体中文与 English。
 
+* v1.7.0：取消充电器类型白名单——任意真实有线充电器 online + Charging 即接管；SDP/Unknown/空类型排除；旧 `ALLOWED_TYPES` 忽略。温度安全兜底与手动档≥90%限流保持不变。离线测试通过；手机待ADB部署。 / Removed charger-type whitelist; all real wired chargers accepted, SDP/Unknown/empty excluded, old ALLOWED_TYPES ignored. Temperature safety and manual ≥90% cap unchanged. Offline tests pass; phone deployment pending ADB.
 * v1.6.0：「本次充电」统计卡新增实时**满充容量**（`battery/charge_full` 折算全机等效mAh + `charge_full_design` 设计容量mAh与占比；ctl status保留原始µAh）和**电池侧能量占比**（电池侧/输入，附两者Wh）。新增口径说明：满充容量为电量计学习值，能量占比不是严格库仑效率。离线脚本/JS检查与WebUI运行时测试通过；因ADB离线，手机实屏尚未验证。 / Added live **full-charge capacity** and **battery-side energy ratio** to the “This charge” card with explicit gauge/estimate notes; offline checks and WebUI runtime tests pass, phone display pending ADB.
 * v1.5.1：更正 battctl 原项目作者署名为 Desperado，运行逻辑无变化。 / Corrected battctl original author attribution to Desperado. No runtime behavior change.
 * v1.5.0：合并 battctl：45个原始内存电池电压内核对象+源码、统一WebUI卡片（顶部CV/FFC、底部关机/term、循环/温度估算）、原子状态+互斥锁+insmod/rmmod校验的root后端、纯事件日志；默认关闭，卸载执行rmmod还原。对 `android_lkm_module_guard` 系统提供显式 marker opt-in，用内置309字节 AArch32 compat `delete_module` helper 仅临时卸载该 guard（不改内核内存，默认不启用；不创建 marker 不绕过）。真机已验证：compat卸载guard后root正常；battctl默认档加载/卸载成功；用户原设置 d/200 成功应用，sysfs关机阈值3100→2900mV，卸载恢复。安全修复：配置不再当shell执行、缺失/不可读/损坏 fail-safe ENABLE=0；手动高电量90%起≤2500mA；空rtype拒绝；负温度解析；force_active/force_val被清自动REARM；perf写失败日志（10分钟节流）；PID cmdline校验；完整卸载清理；V2337A机型护栏；WebUI轮询2s→4s。 / Merged battctl with 45 original memory-only battery-voltage kernel objects + source, unified WebUI card, locked atomic root backend, event-only log, disabled by default, rmmod restore on uninstall. For systems with `android_lkm_module_guard`, an explicit opt-in marker enables a bundled 309-byte AArch32 compat `delete_module` helper to temporarily unload ONLY that guard (no kernel-memory patch, not enabled by default; no marker = no bypass). Real-device verified: guard unload with root intact, battctl default load/unload, user's saved d/200 applied and sysfs shutdown voltage 3100→2900mV, restored on unload. Safety fixes as listed: safe config parse/fail-safe, manual SOC cap, empty rtype, signed temp, REARM, perf write warnings, PID validation, full uninstall cleanup, model guard, WebUI poll 2s→4s.

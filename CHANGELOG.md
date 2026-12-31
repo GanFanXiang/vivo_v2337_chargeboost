@@ -3,6 +3,11 @@
 > **规范 / Policy：** 从 v1.3.2 起，每个版本的更新日志同时提供简体中文和 English。  
 > Every release entry from v1.3.2 onward is provided in both Simplified Chinese and English.
 
+## v1.7.0
+
+- 取消充电器类型白名单：任意真实有线充电器（PD_PPS/PD/DCP/QC 等）在 online + Charging 时都能接管；SDP、Unknown、空类型仍排除。旧 `ALLOWED_TYPES` 配置被忽略/兼容保留。温度安全兜底与手动档≥90%限流保留。离线安全单测26/26、WebUI 46/46、会话57/57、shell/JS语法通过；ADB离线，手机未部署。
+- Removed the charger-type whitelist: any real wired charger (PD_PPS/PD/DCP/QC/…) is accepted when online + Charging; SDP/Unknown/empty stay excluded. Legacy `ALLOWED_TYPES` config is ignored. Temperature safety guard and manual ≥90% current cap are retained. Offline safety 26/26, WebUI 46/46, session 57/57, shell/JS syntax pass; ADB offline, phone deployment pending.
+
 ## v1.6.0
 
 - 「本次充电」统计卡新增实时**满充容量**：读取电量计 `battery/charge_full` 与 `charge_full_design`，沿用原 battctl 估算的单芯×2/整包µAh判断规则折算全机等效mAh，显示设计容量与占比；ctl status 保留原始µAh。新增**电池侧能量占比**（电池侧能量/输入能量，附两者Wh）。提示：满充容量是电量计学习值，不是本次充入量；能量占比包含系统耗电，不是严格库仑效率。离线WebUI运行时测试46/46、shell/JS语法检查通过；ADB离线，手机实屏待验证。

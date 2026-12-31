@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # vivo X Fold3 Pro (V2337A) charge-boost daemon.
 # Author: FuXiang / 二改ExtremeGT
-# Version: v1.6.0 (safety fixes + charger-gated low-power standby + session statistics)
+# Version: v1.7.0 (safety fixes + charger-gated low-power standby + session statistics)
 #
 # Proven mechanism on V2337A (OriginOS 7 / kernel 6.1.172):
 #   /sys/kernel/debug/pmic-votable/DCHG_FCC/force_val    <- target battery current (mA)
@@ -21,7 +21,6 @@ CONF="$MODDIR/config.conf"
 ENABLE=${ENABLE:-0}
 MODE=${MODE:-manual}
 FCC_MA=${FCC_MA:-6000}
-ALLOWED_TYPES=${ALLOWED_TYPES:-PD_PPS}
 SAFETY_TEMP_C=${SAFETY_TEMP_C:-48}
 SAFETY_RESUME_C=${SAFETY_RESUME_C:-44}
 HEARTBEAT_SEC=${HEARTBEAT_SEC:-0}
@@ -133,7 +132,6 @@ load_config() {
   ENABLE=0
   MODE=manual
   FCC_MA=6000
-  ALLOWED_TYPES="PD_PPS"
   SAFETY_TEMP_C=48
   SAFETY_RESUME_C=44
   HEARTBEAT_SEC=0
@@ -157,7 +155,6 @@ load_config() {
         FCC_MA) FCC_MA=$_v ;;
         AUTO_STAGES) AUTO_STAGES=$_v ;;
         BYPASS_MODE) BYPASS_MODE=$_v ;;
-        ALLOWED_TYPES) ALLOWED_TYPES=$_v ;;
         SAFETY_TEMP_C) SAFETY_TEMP_C=$_v ;;
         SAFETY_RESUME_C) SAFETY_RESUME_C=$_v ;;
         HEARTBEAT_SEC) HEARTBEAT_SEC=$_v ;;
@@ -214,7 +211,6 @@ load_config() {
   case "$AUTO_STAGES" in
     ''|*[!0-9:,]*) AUTO_STAGES="$DEFAULT_AUTO_STAGES" ;;
   esac
-  [ -z "$ALLOWED_TYPES" ] && ALLOWED_TYPES="PD_PPS"
   return 0
 }
 
@@ -274,10 +270,13 @@ compute_target() {
 
 charger_eligible() {
   [ "$online" = "1" ] && [ "$status" = "Charging" ] && [ -n "$rtype" ] || return 1
-  case " $ALLOWED_TYPES " in
-    *" $rtype "*) return 0 ;;
+  # v1.7.0: no charger-type whitelist. Any real wired charger is accepted
+  # (PD_PPS, PD, DCP, QC, ...). Data-only SDP and unknown/empty placeholders
+  # are not real chargers and are excluded. Old ALLOWED_TYPES config is ignored.
+  case "$rtype" in
+    SDP|Unknown|'') return 1 ;;
   esac
-  return 1
+  return 0
 }
 
 set_state() {
@@ -532,7 +531,7 @@ fi
 echo $$ > "$PIDFILE" 2>/dev/null
 rotate_log
 load_config
-  log "daemon v1.6.0 started (event-only logs; optional hb=${HEARTBEAT_SEC}s): ENABLE=$ENABLE MODE=$MODE FCC_MA=$FCC_MA types=[$ALLOWED_TYPES] safety=${SAFETY_TEMP_C}C/${SAFETY_RESUME_C}C bypass=$BYPASS_MODE stages=[$AUTO_STAGES]"
+  log "daemon v1.7.0 started (event-only logs; optional hb=${HEARTBEAT_SEC}s): ENABLE=$ENABLE MODE=$MODE FCC_MA=$FCC_MA charger_policy=all_real(sdp/unknown excluded) safety=${SAFETY_TEMP_C}C/${SAFETY_RESUME_C}C bypass=$BYPASS_MODE stages=[$AUTO_STAGES]"
 
 # A previous instance may have been killed hard while force_active=1.
 if [ "$(cat "$VOTE/force_active" 2>/dev/null)" != "0" ]; then

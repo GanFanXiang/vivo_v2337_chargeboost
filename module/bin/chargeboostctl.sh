@@ -86,7 +86,6 @@ load_cfg() {
   ENABLE=0
   MODE=manual
   FCC_MA=6000
-  ALLOWED_TYPES="PD_PPS"
   SAFETY_TEMP_C=48
   SAFETY_RESUME_C=44
   HEARTBEAT_SEC=0
@@ -223,7 +222,7 @@ cmd_status() {
   emit heartbeat_sec "$HEARTBEAT_SEC"
   emit soc_safe_start "$SOC_SAFE_START"
   emit soc_safe_ma "$SOC_SAFE_MA"
-  emit allowed_types "$ALLOWED_TYPES"
+  emit charger_policy all_real
   emit bypass_mode "$BYPASS_MODE"
   emit native_director "$native_director"
   emit native_game_cube "$native_game_cube"

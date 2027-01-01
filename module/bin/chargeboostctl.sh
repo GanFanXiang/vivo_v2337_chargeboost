@@ -93,11 +93,61 @@ load_cfg() {
   SOC_SAFE_MA=2500
   AUTO_STAGES="0:4500,20:5500,40:6000,60:5000,75:4000,90:2500"
   BYPASS_MODE=off
+  # Same non-executing parser as chargeboostd.sh. Never source config as shell
+  # code: malformed config must not run commands or crash the WebUI backend.
   if [ -r "$CONF" ]; then
-    if . "$CONF" 2>/dev/null; then :; else ENABLE=0; fi
-  else
-    ENABLE=0
+    _cfg_bad=0
+    while IFS= read -r _line || [ -n "$_line" ]; do
+      case "$_line" in ''|'#'*) continue ;; esac
+      case "$_line" in *=*) ;; *) _cfg_bad=1; continue ;; esac
+      _k=${_line%%=*}
+      _v=${_line#*=}
+      case "$_v" in \"*\") _v=${_v#\"}; _v=${_v%\"} ;; esac
+      case "$_k" in
+        ENABLE) ENABLE=$_v ;;
+        MODE) MODE=$_v ;;
+        FCC_MA) FCC_MA=$_v ;;
+        AUTO_STAGES) AUTO_STAGES=$_v ;;
+        BYPASS_MODE) BYPASS_MODE=$_v ;;
+        SAFETY_TEMP_C) SAFETY_TEMP_C=$_v ;;
+        SAFETY_RESUME_C) SAFETY_RESUME_C=$_v ;;
+        HEARTBEAT_SEC) HEARTBEAT_SEC=$_v ;;
+        SOC_SAFE_START) SOC_SAFE_START=$_v ;;
+        SOC_SAFE_MA) SOC_SAFE_MA=$_v ;;
+        *) ;; # ignore unknown / legacy keys (ALLOWED_TYPES is obsolete)
+      esac
+    done < "$CONF"
+    [ "$_cfg_bad" = "1" ] && ENABLE=0
   fi
+  case "$ENABLE" in 1) ;; *) ENABLE=0 ;; esac
+  case "$MODE" in auto|manual) ;; *) MODE=manual ;; esac
+  case "$BYPASS_MODE" in on|auto|off) ;; *) BYPASS_MODE=off ;; esac
+  is_uint "$FCC_MA" || FCC_MA=6000
+  [ "$FCC_MA" -lt 500 ] && FCC_MA=500
+  [ "$FCC_MA" -gt 9800 ] && FCC_MA=9800
+  is_uint "$SAFETY_TEMP_C" || SAFETY_TEMP_C=48
+  if [ "$SAFETY_TEMP_C" -gt 0 ]; then
+    [ "$SAFETY_TEMP_C" -lt 35 ] && SAFETY_TEMP_C=35
+    [ "$SAFETY_TEMP_C" -gt 55 ] && SAFETY_TEMP_C=55
+  fi
+  is_uint "$SAFETY_RESUME_C" || SAFETY_RESUME_C=44
+  if [ "$SAFETY_TEMP_C" -gt 0 ]; then
+    [ "$SAFETY_RESUME_C" -ge "$SAFETY_TEMP_C" ] && SAFETY_RESUME_C=$((SAFETY_TEMP_C - 3))
+    [ "$SAFETY_RESUME_C" -lt 30 ] && SAFETY_RESUME_C=30
+  fi
+  is_uint "$HEARTBEAT_SEC" || HEARTBEAT_SEC=0
+  if [ "$HEARTBEAT_SEC" -gt 0 ] && [ "$HEARTBEAT_SEC" -lt 5 ]; then HEARTBEAT_SEC=5; fi
+  is_uint "$SOC_SAFE_START" || SOC_SAFE_START=90
+  [ "$SOC_SAFE_START" -lt 50 ] && SOC_SAFE_START=50
+  [ "$SOC_SAFE_START" -gt 100 ] && SOC_SAFE_START=100
+  is_uint "$SOC_SAFE_MA" || SOC_SAFE_MA=2500
+  if [ "$SOC_SAFE_MA" != "0" ]; then
+    [ "$SOC_SAFE_MA" -lt 500 ] && SOC_SAFE_MA=500
+    [ "$SOC_SAFE_MA" -gt 9800 ] && SOC_SAFE_MA=9800
+  fi
+  case "$AUTO_STAGES" in
+    ''|*[!0-9:,]*) AUTO_STAGES="0:4500,20:5500,40:6000,60:5000,75:4000,90:2500" ;;
+  esac
 }
 
 detect_game_mode() {

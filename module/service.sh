@@ -102,7 +102,11 @@ MODDIR="$MODDIR" setsid /system/bin/sh "$MODDIR/bin/perfboostd.sh" </dev/null >/
 # battctl (original memory-only battery-voltage module by Desperado) needs the
 # battery power_supply drivers ready. Apply saved state once, 30s after service
 # start; event-only log output. Default state is disabled.
+# If battctl is already loaded and no LKM guard needs handling, a subsequent
+# service.sh call must not queue another delayed unload/reload.
 if [ -f "$MODDIR/bin/battctlctl.sh" ]; then
-  MODDIR="$MODDIR" setsid /system/bin/sh -c 'sleep 30; exec /system/bin/sh "$MODDIR/bin/battctlctl.sh" boot' >> "$MODDIR/battctl.log" 2>&1 &
+  if [ ! -d /sys/module/battctl ] || [ -d /sys/module/android_lkm_module_guard ]; then
+    MODDIR="$MODDIR" setsid /system/bin/sh -c 'sleep 30; exec /system/bin/sh "$MODDIR/bin/battctlctl.sh" boot' >> "$MODDIR/battctl.log" 2>&1 &
+  fi
 fi
 exit 0

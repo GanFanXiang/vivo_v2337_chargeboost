@@ -3,6 +3,13 @@
 > **规范 / Policy：** 从 v1.3.2 起，每个版本的更新日志同时提供简体中文和 English。  
 > Every release entry from v1.3.2 onward is provided in both Simplified Chinese and English.
 
+## v1.7.4
+
+- 安全/一致性：WebUI 状态后端 `chargeboostctl.sh load_cfg()` 不再 `. "$CONF"` 执行配置，改用与 daemon 相同的逐行 `KEY=value` 解析和字段清洗；损坏/含命令恶意配置不会执行或崩溃，缺失配置 fail-safe ENABLE=0。新增18项 ctl 配置解析单测。
+- 优化：`service.sh` 在 battctl 已加载且无 LKM guard 时，不再重复排队30秒后的延迟 boot（避免重复 unload/reload）；真正需要加载或 guard需处理时仍会调度。真机重新部署/重启验证。
+- Security/consistency: WebUI backend `chargeboostctl.sh load_cfg()` no longer sources config; it uses the same non-executing line parser/sanitizers as the daemon. Broken or command-injection configs neither execute nor crash; missing config fails safe ENABLE=0. 18 new ctl config-parser assertions.
+- Optimization: `service.sh` no longer queues a redundant delayed battctl boot when battctl is already loaded and no LKM guard is active (avoids repeat unload/reload); it still schedules when loading is needed or guard handling is required. Verified by redeploy/restart on phone.
+
 ## v1.7.3
 
 - 旁路残留flag同源修复（会话统计）：`session_tick` 不再仅凭 `game_bypass_charge_flag=1` 保持“本次充电”active；只有 `BYPASS_MODE=on`，或 `auto` 且 `LAST_GAME_STATE=1` 时才把flag当旁路充电，off/auto无游戏残留flag走正常5 tick桥接后结束会话。新增实际session_tick单测10项，会话单测合计67/67。旁路状态机单测25/25、WebUI46/46、安全26/26、shell/JS语法通过；ADB离线，手机待部署。

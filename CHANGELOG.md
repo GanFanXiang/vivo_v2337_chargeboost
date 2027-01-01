@@ -3,6 +3,11 @@
 > **规范 / Policy：** 从 v1.3.2 起，每个版本的更新日志同时提供简体中文和 English。  
 > Every release entry from v1.3.2 onward is provided in both Simplified Chinese and English.
 
+## v1.7.2
+
+- 修复“BYPASS_MODE 已关闭但仍一直旁路”：旧逻辑 `bypass_desired=1 || game_bypass_charge_flag=1` 会被残留/外部原生flag永久劫持，且关闭时只在 LAST_BYPASS_APPLIED 变化时写一次 director=0。现在 OFF/自动退出时清 `settings_battery_charge_director`、`..._game_cube`、`gamecube_force_bypass_mode` 三个原生请求；flag 仍为1则每2秒重申并在5秒硬件宽限内继续释放强制电流。宽限后仍为1只记一次 WARN、按残留处理恢复电流控制，随后重申降为每30秒。若 director=0 写入失败则保持保守释放，绝不提前把flag判残留。新增实际代码路径的旁路状态机单测25/25（含残留flag、快速清零、on、LAST=0重申、auto退出、settings写入失败场景）；ADB离线，手机端待部署实测。
+- Fixed “BYPASS_MODE off but bypass remains active”: the old `bypass_desired=1 || game_bypass_charge_flag=1` was permanently hijacked by a stale/external native flag, and OFF only wrote director=0 when LAST_BYPASS_APPLIED changed. OFF/auto-exit now clears all three native request keys (`settings_battery_charge_director`, `settings_battery_charge_director_game_cube`, `gamecube_force_bypass_mode`); if the CMS flag remains 1 it reasserts every2s and keeps forced current released during a 5s hardware grace. After grace it logs one WARN, treats the flag as stale and resumes charge current control, reasserting only every30s. If director=0 write itself fails it stays conservative and never declares the flag stale. Actual-code bypass state-machine unit tests 25/25 (stuck flag, fast clear, on, LAST=0 reassert, auto exit, settings write failure); ADB offline, phone deployment still pending.
+
 ## v1.7.1
 
 - 修复重复守护实例累积：旧版 `chargeboostd` cleanup 会无条件删除 PID 文件，可能误删新 daemon 的 PID 文件，导致下次 service 再启动一份。现在两个 daemon 只在自己的 PID 仍匹配时才删 PID 文件；`service.sh` 加自身互斥锁，用 ps 一次找出**所有**本模块旧 daemon 实例并等待退出（约1秒），不重复启动。真机实测同一开机周期曾累积4对旧实例，修复后清理为唯一一对；连续3次及2并发重启后仍 charge=1/perf=1、FIFO2、lock已释放。

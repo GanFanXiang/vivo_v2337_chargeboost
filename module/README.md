@@ -3,7 +3,7 @@
 **English (default) | [简体中文](README.zh-CN.md)**
 
 **Author: FuXiang · 二改ExtremeGT (modified from ExtremeGT)**
-Version: v1.7.1 · Tested on: OriginOS 7 / Android 17 / kernel 6.1.172 (v1.6–v1.7.1 features deployed and verified on V2337A)
+Version: v1.7.2 · Tested on: OriginOS 7 / Android 17 / kernel 6.1.172 (v1.7.2 bypass-off fix covered by offline state-machine tests; phone deployment pending ADB)
 
 Source: <https://github.com/GanFanXiang/vivo_v2337_chargeboost> · License: [GPL-3.0-only](LICENSE)
 
@@ -95,12 +95,12 @@ Six quick presets by default; the slider or input also accepts any 500–9800 mA
 
 The WebUI's **Game bypass charging** card drives vivo's native direct-drive / bypass charging (`settings_battery_charge_director`):
 
-* **Off**: bypass disabled (module writes native director = 0).
+* **Off (v1.7.2)**: actively disables bypass and clears all known native requests: `settings_battery_charge_director=0`, `settings_battery_charge_director_game_cube=0`, and `gamecube_force_bypass_mode=0`. If the native `game_bypass_charge_flag` is still 1, the module re-asserts these OFF keys every 2s and keeps its forced current released during a **5s hardware grace**. If the flag is still 1 after the grace, it logs a `WARN` once, treats the flag as stale/external (no longer enters bypass because of it), and resumes normal charge-current control. Stuck-flag reasserts then slow to once per30s. If writing director=0 itself fails (e.g. settings service not ready), the module stays conservative and keeps force released until a successful OFF write; it never declares a flag stale early.
 * **On**: always enable native direct-drive charging when wired charging is active; the system enters bypass once the battery is ≥20%.
-* **Auto**: detects game mode automatically — when `secure/system is_game_mode=1` or `current_game_package` is non-empty it sets director=1 and returns it to 0 after leaving the game.
+* **Auto**: detects game mode automatically — when `secure/system is_game_mode=1` or `current_game_package` is non-empty it sets director=1 and returns it to 0 after leaving the game, using the same 5s release grace/stale-flag handling as Off.
 * When bypass is active, the system sets `persist.vivo.game_bypass_charge_flag=1` and `cms_class/game_bypass_charge_flag=1`, and CMS logs `GAME_BYPASS_CHARGE_EVENT`. **The module then releases its forced current (`force_active=0`)** so the charger drives the system directly without being overridden.
 * Verified on this device: after director=1 the prop/cms flags immediately become 1 and return to 0 when restored to 0. Direct drive requires wired charging and battery ≥20%; below 20% vivo's stock logic suppresses it.
-* This card controls `settings_battery_charge_director`. If you want to use the stock "Direct drive charging" switch in system settings, set the WebUI bypass card to Off first.
+* This card owns the native bypass request keys. WebUI **Off means the module actively turns bypass off**, including the originOS game-cube force key; it can override the stock "Direct drive charging" switch while the module is running. If you want stock-only control, stop the daemons/uninstall the module instead of relying on stock while the module is active.
 
 ## Performance thermal bypass (v1.3.0; always on after flashing, no switch)
 
@@ -204,7 +204,7 @@ Both daemons remain resident as the control fallback (the vendor rewrites coolin
 
 ## Install / update
 
-1. KernelSU Manager → Modules → Install from storage: the latest release ZIP (for v1.7.1: `vivo_v2337_chargeboost-171-v1.7.1.zip`). If an old standalone `battctl` module is installed, remove/disable it before installing this merged module.
+1. KernelSU Manager → Modules → Install from storage: the latest release ZIP (for v1.7.2: `vivo_v2337_chargeboost-172-v1.7.2.zip`). If an old standalone `battctl` module is installed, remove/disable it before installing this merged module.
 2. **Jailbreak / late-load mode: use soft reboot only** (a hard reboot loses root and requires re-jailbreaking). After updating, soft-reboot; if the daemons are not running afterwards, run `sh /data/adb/modules/vivo_v2337_chargeboost/service.sh` in a root shell, or use your jailbreak tool to reload KernelSU. Once late-load completes and the module is mounted, `service.sh` starts both the charge daemon and the performance thermal-bypass daemon automatically (no manual action). Devices with persistent root start them at `late_start` on boot.
 3. Performance thermal bypass is automatic after flashing/root reload — no switch. Use the WebUI to tune charge levels when charging with the stock charger. Logs: `/data/adb/modules/vivo_v2337_chargeboost/chargeboost.log` and `perfboost.log`.
 
@@ -256,7 +256,7 @@ The force override only exists while the module runs; the kernel debugfs state i
 
 > From v1.3.2 onward, every changelog entry is provided in both Simplified Chinese and English.
 
-* v1.7.1: Fixed duplicate daemon accumulation (old charge cleanup could delete a newer PID file). Cleanup now removes only its own PID file; service.sh is locked, stops every old instance found via one `ps` call and waits for exit (~1s). Real phone: four stale pairs cleaned to one; sequential/concurrent service restarts keep exactly one pair. / 修复重复守护累积：仅删除自己的PID文件；service加锁、一次ps找出全部旧实例并等待退出（约1秒）。真机4对旧实例清成1对，连续/并发重启后仍唯一。
+* v1.7.2: Fixed “bypass off but still bypass” — OFF/auto-exit clears director, director_game_cube and `gamecube_force_bypass_mode`; reasserts OFF every2s while the native flag remains1, gives a 5s release grace, then logs WARN and treats the flag as stale (resumes force control; reasserts only every30s). If director=0 write fails, stays conservative. 25/25 bypass state-machine unit tests based on the actual code path; phone pending ADB. / 修复“关了旁路仍旁路”：OFF清三个原生请求键，flag残留时每2秒重申并给5秒释放宽限，之后WARN并按残留处理恢复电流控制；director=0写失败则保守等待。实际代码旁路单测25/25，手机待ADB部署。\n* v1.7.1: Fixed duplicate daemon accumulation (old charge cleanup could delete a newer PID file). Cleanup now removes only its own PID file; service.sh is locked, stops every old instance found via one `ps` call and waits for exit (~1s). Real phone: four stale pairs cleaned to one; sequential/concurrent service restarts keep exactly one pair. / 修复重复守护累积：仅删除自己的PID文件；service加锁、一次ps找出全部旧实例并等待退出（约1秒）。真机4对旧实例清成1对，连续/并发重启后仍唯一。
 * v1.7.0: Removed the charger-type whitelist — all real wired chargers are accepted on online + Charging; SDP/Unknown/empty excluded; old `ALLOWED_TYPES` ignored. Temperature safety and manual ≥90% limit unchanged. Offline tests pass; phone deployment pending ADB. / 取消充电器类型白名单，所有真实有线充电器接管；SDP/Unknown/空类型排除；旧ALLOWED_TYPES忽略；温度兜底与手动≥90%限流不变。离线测试通过，手机待部署。
 * v1.6.0: “This charge” statistics card adds live **full-charge capacity** from `battery/charge_full` (equivalent full-device mAh + `charge_full_design` mAh and percentage; raw µAh kept in ctl status) and **battery-side energy ratio** (battery energy / input energy with both Wh values). Added explicit notes that the gauge full-charge capacity is learned and energy share is not strict Coulombic efficiency. Offline shell/JS checks and WebUI runtime tests pass; phone display not yet verified because ADB was offline. / 「本次充电」统计卡新增实时**满充容量**（`battery/charge_full` 折算全机等效mAh + 设计容量mAh与占比；ctl status保留原始µAh）和**电池侧能量占比**（电池侧/输入，附两者Wh）。新增口径说明：满充容量为电量计学习值，能量占比不是严格库仑效率。离线脚本/JS检查与WebUI运行时测试通过；因ADB离线，手机实屏尚未验证。
 * v1.5.1: Corrected battctl original author attribution to Desperado. No runtime behavior change. / 更正 battctl 原项目作者署名为 Desperado，运行逻辑无变化。

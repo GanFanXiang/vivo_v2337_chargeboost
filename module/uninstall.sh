@@ -54,6 +54,7 @@ rmdir /data/local/tmp/chargeboost_dbg 2>/dev/null
 # Cancel vivo native bypass/direct-charge state owned by this module.
 settings put secure settings_battery_charge_director 0 2>/dev/null
 settings put secure settings_battery_charge_director_game_cube 0 2>/dev/null
+settings put secure gamecube_force_bypass_mode 0 2>/dev/null
 
 # Clean runtime/state files, including FIFO files left by an abnormal exit.
 rm -f "$MODDIR"/chargeboost.pid "$MODDIR"/perfboost.pid \

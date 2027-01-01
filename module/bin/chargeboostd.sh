@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # vivo X Fold3 Pro (V2337A) charge-boost daemon.
 # Author: FuXiang / 二改ExtremeGT
-# Version: v1.7.1 (safety fixes + charger-gated low-power standby + session statistics)
+# Version: v1.7.2 (safety fixes + charger-gated low-power standby + session statistics)
 #
 # Proven mechanism on V2337A (OriginOS 7 / kernel 6.1.172):
 #   /sys/kernel/debug/pmic-votable/DCHG_FCC/force_val    <- target battery current (mA)
@@ -50,6 +50,9 @@ LAST_HB=0
 LAST_REARM_LOG=0
 LAST_BYPASS_APPLIED=""
 LAST_BYPASS_ERR=""
+BYPASS_RELEASE_SINCE=0
+BYPASS_CLEAR_TS=0
+BYPASS_STALE_LOGGED=0
 LAST_GAME_POLL=0
 LAST_GAME_STATE="0"
 LAST_CONFIG_SIG=""
@@ -270,7 +273,7 @@ compute_target() {
 
 charger_eligible() {
   [ "$online" = "1" ] && [ "$status" = "Charging" ] && [ -n "$rtype" ] || return 1
-  # v1.7.1: no charger-type whitelist. Any real wired charger is accepted
+  # v1.7.2: no charger-type whitelist. Any real wired charger is accepted
   # (PD_PPS, PD, DCP, QC, ...). Data-only SDP and unknown/empty placeholders
   # are not real chargers and are excluded. Old ALLOWED_TYPES config is ignored.
   case "$rtype" in
@@ -502,6 +505,7 @@ cleanup() {
   if [ "$LAST_BYPASS_APPLIED" = "1" ]; then
     settings put secure settings_battery_charge_director 0 2>/dev/null
     settings put secure settings_battery_charge_director_game_cube 0 2>/dev/null
+    settings put secure gamecube_force_bypass_mode 0 2>/dev/null
     log "daemon stop: native direct_charge restored to 0"
   fi
   [ "$CURRENT_STATE" = "error" ] || set_state stopped
@@ -536,7 +540,7 @@ fi
 echo $$ > "$PIDFILE" 2>/dev/null
 rotate_log
 load_config
-  log "daemon v1.7.1 started (event-only logs; optional hb=${HEARTBEAT_SEC}s): ENABLE=$ENABLE MODE=$MODE FCC_MA=$FCC_MA charger_policy=all_real(sdp/unknown excluded) safety=${SAFETY_TEMP_C}C/${SAFETY_RESUME_C}C bypass=$BYPASS_MODE stages=[$AUTO_STAGES]"
+  log "daemon v1.7.2 started (event-only logs; optional hb=${HEARTBEAT_SEC}s): ENABLE=$ENABLE MODE=$MODE FCC_MA=$FCC_MA charger_policy=all_real(sdp/unknown excluded) safety=${SAFETY_TEMP_C}C/${SAFETY_RESUME_C}C bypass=$BYPASS_MODE stages=[$AUTO_STAGES]"
 
 # A previous instance may have been killed hard while force_active=1.
 if [ "$(cat "$VOTE/force_active" 2>/dev/null)" != "0" ]; then
@@ -593,6 +597,9 @@ while :; do
       prc=$?
       perr2=$(settings put secure settings_battery_charge_director_game_cube "$idle_bypass" 2>&1)
       prc2=$?
+      if [ "$idle_bypass" = "0" ]; then
+        settings put secure gamecube_force_bypass_mode 0 2>/dev/null
+      fi
       if [ "$prc" = "0" ] && [ "$prc2" = "0" ]; then
         LAST_BYPASS_APPLIED=$idle_bypass
         LAST_BYPASS_ERR=""
@@ -643,23 +650,78 @@ while :; do
   bypass_desired=0
   [ "$BYPASS_MODE" = "on" ] && bypass_desired=1
   if [ "$BYPASS_MODE" = "auto" ] && [ "$game_mode" = "1" ]; then bypass_desired=1; fi
-  if [ "$bypass_desired" != "$LAST_BYPASS_APPLIED" ]; then
+  bypass_flag=$(cat "$C/game_bypass_charge_flag" 2>/dev/null)
+  case "$bypass_flag" in ''|*[!0-9]*) bypass_flag=0 ;; esac
+
+  # A desired OFF must not be overridden forever by a stale native flag.
+  # Start/clear the hardware release grace only when the desired state changes
+  # or the flag actually falls back to 0.
+  if [ "$bypass_desired" = "1" ] || [ "$bypass_flag" != "1" ]; then
+    BYPASS_RELEASE_SINCE=0
+    BYPASS_STALE_LOGGED=0
+  fi
+  bypass_write_needed=0
+  [ "$bypass_desired" != "$LAST_BYPASS_APPLIED" ] && bypass_write_needed=1
+  # While OFF and the native flag is still 1, re-assert the native OFF keys.
+  # This catches both delayed clearing and another writer flipping the setting
+  # back to 1. Rate-limited because each `settings` call is a Java process.
+  if [ "$bypass_desired" = "0" ] && [ "$bypass_flag" = "1" ]; then
+    bypass_clear_interval=2
+    # After the 5s grace a flag that is still stuck is logged once as stale;
+    # keep re-asserting OFF only every 30s (avoid Java settings every 2s).
+    if [ "$BYPASS_RELEASE_SINCE" != "0" ] && [ $((now - BYPASS_RELEASE_SINCE)) -ge 5 ]; then
+      bypass_clear_interval=30
+    fi
+    if [ $((now - BYPASS_CLEAR_TS)) -ge "$bypass_clear_interval" ]; then
+      bypass_write_needed=1
+    fi
+  fi
+  if [ "$bypass_write_needed" = "1" ]; then
     perr=$(settings put secure settings_battery_charge_director "$bypass_desired" 2>&1)
     prc=$?
     perr2=$(settings put secure settings_battery_charge_director_game_cube "$bypass_desired" 2>&1)
     prc2=$?
+    if [ "$bypass_desired" = "0" ]; then
+      # Independent game-cube force-bypass key seen on OriginOS; best-effort OFF.
+      perr3=$(settings put secure gamecube_force_bypass_mode 0 2>&1)
+      prc3=$?
+    else
+      perr3=""
+      prc3=0
+    fi
     if [ "$prc" = "0" ] && [ "$prc2" = "0" ]; then
       LAST_BYPASS_APPLIED=$bypass_desired
       LAST_BYPASS_ERR=""
+      if [ "$bypass_desired" = "0" ]; then BYPASS_CLEAR_TS=$now; fi
       log "BYPASS mode=$BYPASS_MODE game=$game_mode -> native direct_charge=$bypass_desired director_game_cube=$bypass_desired"
     elif [ "$LAST_BYPASS_ERR" != "$bypass_desired" ]; then
       LAST_BYPASS_ERR=$bypass_desired
       log "ERROR: native direct_charge setting failed rc=$prc/$prc2 [$perr] [$perr2]"
     fi
   fi
-  bypass_flag=$(cat "$C/game_bypass_charge_flag" 2>/dev/null)
-  case "$bypass_flag" in ''|*[!0-9]*) bypass_flag=0 ;; esac
-  if [ "$bypass_desired" = "1" ] || [ "$bypass_flag" = "1" ]; then
+
+  bypass_engaged=0
+  if [ "$bypass_desired" = "1" ]; then
+    bypass_engaged=1
+  elif [ "$bypass_flag" = "1" ]; then
+    if [ "$BYPASS_RELEASE_SINCE" = "0" ]; then
+      BYPASS_RELEASE_SINCE=$now
+      log "BYPASS release requested: mode=$BYPASS_MODE flag=$bypass_flag; waiting up to 5s for native flag to clear"
+    fi
+    if [ "$LAST_BYPASS_APPLIED" != "0" ]; then
+      # We have not yet managed to write native OFF (e.g. settings service
+      # still starting). Stay conservative and keep force released; never
+      # treat the flag as stale before a successful director=0 write.
+      bypass_engaged=1
+    elif [ $((now - BYPASS_RELEASE_SINCE)) -lt 5 ]; then
+      # Hardware is still unwinding; do not fight it with force_active yet.
+      bypass_engaged=1
+    elif [ "$BYPASS_STALE_LOGGED" = "0" ]; then
+      log "WARN: native bypass flag stayed=1 after director=0 for 5s; mode=$BYPASS_MODE desired=0 -> treating flag as stale, resuming charge control"
+      BYPASS_STALE_LOGGED=1
+    fi
+  fi
+  if [ "$bypass_engaged" = "1" ]; then
     if [ "$FORCE_ACTIVE" = "1" ]; then
       release_override
       log "BYPASS engaged: released forced charging current (native direct power takes over)"

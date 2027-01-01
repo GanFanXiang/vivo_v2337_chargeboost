@@ -3,7 +3,7 @@
 [English (default)](README.md) | **简体中文**
 
 **作者：FuXiang　二改ExtremeGT**
-版本：v1.7.2　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172（v1.7.2 关闭旁路修复已通过离线状态机测试；手机部署待ADB连接）
+版本：v1.7.3　测试系统：OriginOS 7 / Android 17 / 内核 6.1.172（关闭旁路控制+统计修复已通过离线实际代码单测；手机部署待ADB连接）
 
 开源仓库：<https://github.com/GanFanXiang/vivo_v2337_chargeboost>　·　许可证：[GPL-3.0-only](LICENSE)
 
@@ -96,7 +96,7 @@
 
 WebUI 新增“游戏旁路供电”卡片，调用 vivo 原生直驱/旁路充电（`settings_battery_charge_director`）：
 
-* **关闭（v1.7.2）**：主动关闭旁路并清掉已知原生请求：`settings_battery_charge_director=0`、`settings_battery_charge_director_game_cube=0`、`gamecube_force_bypass_mode=0`。若原生 `game_bypass_charge_flag` 仍为1，模块在**5秒硬件宽限**期内每2秒重申OFF键并继续释放强制电流；宽限后仍为1则只记一次 `WARN`，将该flag视为残留/外部状态（不再因它进入旁路），恢复正常充电电流控制；卡死flag的重申随后降为每30秒一次。若 director=0 本身写入失败（如开机settings服务未就绪），保持保守、继续释放强制电流直到成功写0，绝不会提前判为残留。
+* **关闭（v1.7.2/1.7.3）**：主动关闭旁路并清掉已知原生请求：`settings_battery_charge_director=0`、`settings_battery_charge_director_game_cube=0`、`gamecube_force_bypass_mode=0`。若原生 `game_bypass_charge_flag` 仍为1，模块在**5秒硬件宽限**期内每2秒重申OFF键并继续释放强制电流；宽限后仍为1则只记一次 `WARN`，将该flag视为残留/外部状态（不再因它进入旁路），恢复正常充电电流控制；卡死flag的重申随后降为每30秒一次。若 director=0 本身写入失败（如开机settings服务未就绪），保持保守、继续释放强制电流直到成功写0，绝不会提前判为残留。**会话统计也遵循同一策略（v1.7.3）**：只有 On，或 Auto 且检测到游戏时，flag才代表旁路充电；Off/Auto无游戏时残留flag不再让“本次充电”一直active——正常走5 tick桥接后结束，而正常`Charging`仍照常开始/保持会话。
 * **开启**：有线充电时始终启用原生直驱供电，由系统在电量 ≥20% 后进入旁路。
 * **自动**：自动识别游戏模式 —— 系统 `secure/system is_game_mode=1` 或 `current_game_package` 非空时置 director=1，退出游戏后置回0，并沿用与关闭相同的5秒释放宽限/残留flag处理。
 * 旁路生效时系统会把 `persist.vivo.game_bypass_charge_flag=1`、`cms_class/game_bypass_charge_flag=1`，CMS 日志出现 `GAME_BYPASS_CHARGE_EVENT`。**此时模块自动释放强制大电流（force_active=0）**，让充电器直驱系统，避免覆盖旁路。
@@ -205,7 +205,7 @@ sh /data/adb/modules/vivo_v2337_chargeboost/bin/battctlctl.sh unload
 
 ## 安装 / 更新
 
-1. KernelSU Manager → 模块 → 从存储安装最新版 ZIP（v1.7.2 为 `vivo_v2337_chargeboost-172-v1.7.2.zip`）。若安装过旧独立 `battctl` 模块，请先移除/停用，再刷入这个合并版。
+1. KernelSU Manager → 模块 → 从存储安装最新版 ZIP（v1.7.3 为 `vivo_v2337_chargeboost-173-v1.7.3.zip`）。若安装过旧独立 `battctl` 模块，请先移除/停用，再刷入这个合并版。
 2. **越狱 / late-load 模式只能用软重启**（硬重启会掉 root，需要重新越狱）：更新后执行软重启；若软重启后守护进程未起来，可在 root shell 执行 `sh /data/adb/modules/vivo_v2337_chargeboost/service.sh`，或者用越狱工具重新加载 KernelSU。晚加载完成并挂载模块后 `service.sh` 会自动启动充电守护进程与性能去温控守护进程（无需手动再点）。普通常驻 root 的手机会在开机 `late_start` 自动启动。
 3. 性能去温控刷入重启后自动生效，无开关；用原装充电器充电时打开模块 WebUI 调节充电档位。日志：`/data/adb/modules/vivo_v2337_chargeboost/chargeboost.log` 与 `perfboost.log`。
 
@@ -257,7 +257,7 @@ sh /data/adb/modules/vivo_v2337_chargeboost/bin/battctlctl.sh off
 
 > 从 v1.3.2 起，每个版本的更新日志同时提供简体中文与 English。
 
-* v1.7.2：修复“关闭旁路后仍走旁路”——旧逻辑被残留原生flag永久劫持。现在 OFF/auto退出清 `settings_battery_charge_director`、`settings_battery_charge_director_game_cube`、`gamecube_force_bypass_mode`；flag仍1时每2秒重申并保留5秒硬件宽限，之后记WARN按残留处理恢复强制电流，重申降至30秒；director=0写失败则保持保守。实际代码旁路状态机单测25/25（含残留flag/快速清零/settings失败），手机待ADB部署实测。 / Fixed bypass-off stale flag hijack with triple OFF clearing, 2s reasserts, 5s grace, WARN+stale fallback, 30s reasserts, and conservative behavior on write failure; actual-code bypass unit tests 25/25, phone pending ADB.\n* v1.7.1：修复重复守护实例累积——旧 chargeboostd cleanup 可能误删新 PID 文件。现在仅当 PID 文件仍属于自己才删除；service.sh 加互斥锁，一次 ps 找出全部旧实例并等待退出（约1秒）。真机从4对旧实例清理为1对，连续3次及2并发重启后仍 charge=1/perf=1。 / Fixed duplicate daemon accumulation via ownership-checked PID cleanup, locked service.sh, all-instance process scan and wait; real phone verified one pair after cleanup and repeated/concurrent restarts.
+* v1.7.3：同源修复会话统计——`game_bypass_charge_flag=1` 只在 On 或 Auto且检测到游戏时才算旁路充电；off/auto无游戏不再被残留flag保持active，正常5tick桥接后结束。会话单测67/67、旁路状态机25/25；手机待ADB部署。 / Same stale-flag fix for session statistics; only On or Auto-with-game honors the bypass flag; off/auto-no-game ends after normal grace. Session tests 67/67, bypass state-machine 25/25; phone pending ADB.\n* v1.7.2：修复“关闭旁路后仍走旁路”——旧逻辑被残留原生flag永久劫持。现在 OFF/auto退出清 `settings_battery_charge_director`、`settings_battery_charge_director_game_cube`、`gamecube_force_bypass_mode`；flag仍1时每2秒重申并保留5秒硬件宽限，之后记WARN按残留处理恢复强制电流，重申降至30秒；director=0写失败则保持保守。实际代码旁路状态机单测25/25（含残留flag/快速清零/settings失败），手机待ADB部署实测。 / Fixed bypass-off stale flag hijack with triple OFF clearing, 2s reasserts, 5s grace, WARN+stale fallback, 30s reasserts, and conservative behavior on write failure; actual-code bypass unit tests 25/25, phone pending ADB.\n* v1.7.1：修复重复守护实例累积——旧 chargeboostd cleanup 可能误删新 PID 文件。现在仅当 PID 文件仍属于自己才删除；service.sh 加互斥锁，一次 ps 找出全部旧实例并等待退出（约1秒）。真机从4对旧实例清理为1对，连续3次及2并发重启后仍 charge=1/perf=1。 / Fixed duplicate daemon accumulation via ownership-checked PID cleanup, locked service.sh, all-instance process scan and wait; real phone verified one pair after cleanup and repeated/concurrent restarts.
 * v1.7.0：取消充电器类型白名单——任意真实有线充电器 online + Charging 即接管；SDP/Unknown/空类型排除；旧 `ALLOWED_TYPES` 忽略。温度安全兜底与手动档≥90%限流保持不变。离线测试通过；手机待ADB部署。 / Removed charger-type whitelist; all real wired chargers accepted, SDP/Unknown/empty excluded, old ALLOWED_TYPES ignored. Temperature safety and manual ≥90% cap unchanged. Offline tests pass; phone deployment pending ADB.
 * v1.6.0：「本次充电」统计卡新增实时**满充容量**（`battery/charge_full` 折算全机等效mAh + `charge_full_design` 设计容量mAh与占比；ctl status保留原始µAh）和**电池侧能量占比**（电池侧/输入，附两者Wh）。新增口径说明：满充容量为电量计学习值，能量占比不是严格库仑效率。离线脚本/JS检查与WebUI运行时测试通过；因ADB离线，手机实屏尚未验证。 / Added live **full-charge capacity** and **battery-side energy ratio** to the “This charge” card with explicit gauge/estimate notes; offline checks and WebUI runtime tests pass, phone display pending ADB.
 * v1.5.1：更正 battctl 原项目作者署名为 Desperado，运行逻辑无变化。 / Corrected battctl original author attribution to Desperado. No runtime behavior change.

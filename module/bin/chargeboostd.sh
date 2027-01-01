@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # vivo X Fold3 Pro (V2337A) charge-boost daemon.
 # Author: FuXiang / 二改ExtremeGT
-# Version: v1.7.2 (safety fixes + charger-gated low-power standby + session statistics)
+# Version: v1.7.3 (safety fixes + charger-gated low-power standby + session statistics)
 #
 # Proven mechanism on V2337A (OriginOS 7 / kernel 6.1.172):
 #   /sys/kernel/debug/pmic-votable/DCHG_FCC/force_val    <- target battery current (mA)
@@ -273,7 +273,7 @@ compute_target() {
 
 charger_eligible() {
   [ "$online" = "1" ] && [ "$status" = "Charging" ] && [ -n "$rtype" ] || return 1
-  # v1.7.2: no charger-type whitelist. Any real wired charger is accepted
+  # v1.7.3: no charger-type whitelist. Any real wired charger is accepted
   # (PD_PPS, PD, DCP, QC, ...). Data-only SDP and unknown/empty placeholders
   # are not real chargers and are excluded. Old ALLOWED_TYPES config is ignored.
   case "$rtype" in
@@ -361,7 +361,18 @@ session_tick() {
     case "$s_rtype" in
       SDP|Unknown|'') ;;
       *)
-        if [ "$s_bstatus" = "Charging" ] || [ "$s_bypass" = "1" ]; then s_active=1; fi
+        # A native bypass flag only means "we are bypass charging" when the
+        # module's current policy actually allows bypass. In off mode (or auto
+        # with no detected game) a stale native flag must not keep the session
+        # permanently active (v1.7.3).
+        s_bypass_active=0
+        if [ "$s_bypass" = "1" ]; then
+          case "$BYPASS_MODE" in
+            on) s_bypass_active=1 ;;
+            auto) [ "$LAST_GAME_STATE" = "1" ] && s_bypass_active=1 ;;
+          esac
+        fi
+        if [ "$s_bstatus" = "Charging" ] || [ "$s_bypass_active" = "1" ]; then s_active=1; fi
         ;;
     esac
   fi
@@ -540,7 +551,7 @@ fi
 echo $$ > "$PIDFILE" 2>/dev/null
 rotate_log
 load_config
-  log "daemon v1.7.2 started (event-only logs; optional hb=${HEARTBEAT_SEC}s): ENABLE=$ENABLE MODE=$MODE FCC_MA=$FCC_MA charger_policy=all_real(sdp/unknown excluded) safety=${SAFETY_TEMP_C}C/${SAFETY_RESUME_C}C bypass=$BYPASS_MODE stages=[$AUTO_STAGES]"
+  log "daemon v1.7.3 started (event-only logs; optional hb=${HEARTBEAT_SEC}s): ENABLE=$ENABLE MODE=$MODE FCC_MA=$FCC_MA charger_policy=all_real(sdp/unknown excluded) safety=${SAFETY_TEMP_C}C/${SAFETY_RESUME_C}C bypass=$BYPASS_MODE stages=[$AUTO_STAGES]"
 
 # A previous instance may have been killed hard while force_active=1.
 if [ "$(cat "$VOTE/force_active" 2>/dev/null)" != "0" ]; then

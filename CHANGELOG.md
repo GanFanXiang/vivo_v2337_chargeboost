@@ -3,6 +3,11 @@
 > **规范 / Policy：** 从 v1.3.2 起，每个版本的更新日志同时提供简体中文和 English。  
 > Every release entry from v1.3.2 onward is provided in both Simplified Chinese and English.
 
+## v1.7.3
+
+- 旁路残留flag同源修复（会话统计）：`session_tick` 不再仅凭 `game_bypass_charge_flag=1` 保持“本次充电”active；只有 `BYPASS_MODE=on`，或 `auto` 且 `LAST_GAME_STATE=1` 时才把flag当旁路充电，off/auto无游戏残留flag走正常5 tick桥接后结束会话。新增实际session_tick单测10项，会话单测合计67/67。旁路状态机单测25/25、WebUI46/46、安全26/26、shell/JS语法通过；ADB离线，手机待部署。
+- Fixed the same stale bypass flag in session statistics: `session_tick` no longer keeps “This charge” active merely because `game_bypass_charge_flag=1`. It treats the flag as bypass charging only for `BYPASS_MODE=on` or `auto` with `LAST_GAME_STATE=1`; in off/auto-no-game, a stale flag ends the session after the normal 5-tick bridge. Added 10 actual-session_tick assertions; session unit total 67/67. Bypass state-machine 25/25, WebUI 46/46, safety 26/26, shell/JS syntax pass; ADB offline, phone deployment pending.
+
 ## v1.7.2
 
 - 修复“BYPASS_MODE 已关闭但仍一直旁路”：旧逻辑 `bypass_desired=1 || game_bypass_charge_flag=1` 会被残留/外部原生flag永久劫持，且关闭时只在 LAST_BYPASS_APPLIED 变化时写一次 director=0。现在 OFF/自动退出时清 `settings_battery_charge_director`、`..._game_cube`、`gamecube_force_bypass_mode` 三个原生请求；flag 仍为1则每2秒重申并在5秒硬件宽限内继续释放强制电流。宽限后仍为1只记一次 WARN、按残留处理恢复电流控制，随后重申降为每30秒。若 director=0 写入失败则保持保守释放，绝不提前把flag判残留。新增实际代码路径的旁路状态机单测25/25（含残留flag、快速清零、on、LAST=0重申、auto退出、settings写入失败场景）；ADB离线，手机端待部署实测。

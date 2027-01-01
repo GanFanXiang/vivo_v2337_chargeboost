@@ -241,7 +241,7 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
 #toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translate(-50%,20px);max-width:calc(100vw - 44px);background:var(--toast-bg);color:var(--toast-text);padding:10px 16px;border-radius:13px;font-size:13px;font-weight:600;opacity:0;pointer-events:none;transition:.22s;z-index:99;text-align:center;box-shadow:0 12px 36px rgba(0,0,0,.28)}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #toast.bad{background:var(--toast-bad-bg);color:var(--toast-bad-text)}
-/* v1.7.2 merged battctl (memory-only battery voltage profile) */
+/* v1.7.3 merged battctl (memory-only battery voltage profile) */
 .bt-warning{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--danger-soft);border:1px solid var(--danger-line);color:var(--text);font-size:12px;line-height:1.65}
 .bt-warning b{color:var(--danger)}
 .bt-card .bt-desc{font-size:11px;color:var(--dim);line-height:1.65;margin-top:9px}
@@ -305,7 +305,7 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
       <button class="icon-btn" id="refreshBtn" aria-label="刷新" title="刷新状态">⟳</button>
     </div>
   </header>
-  <div class="credit"><span class="ver" id="verBadge">v1.7.2</span><span>作者 <b>FuXiang</b> · 二改ExtremeGT · battctl <b>Desperado</b></span></div>
+  <div class="credit"><span class="ver" id="verBadge">v1.7.3</span><span>作者 <b>FuXiang</b> · 二改ExtremeGT · battctl <b>Desperado</b></span></div>
   <div class="banner error" id="bridgeBanner" hidden></div>
 
   <section class="card hero">
@@ -846,7 +846,7 @@ details.logbox summary{cursor:pointer;user-select:none;outline:none}
     var pinW = num(s.usb_voltage_uv,0) * num(s.usb_current_ua,0) / 1e12;
     var pbatW = Math.max(0, -(num(s.battery_current_ua,0) * num(s.battery_voltage_uv,0)) / 1e12);
 
-    $('verBadge').textContent = 'v' + (s.version || '1.7.2');
+    $('verBadge').textContent = 'v' + (s.version || '1.7.3');
     $('pin').textContent = fmtW(pinW);
     $('pbat').textContent = fmtW(pbatW);
     $('bus').textContent = (num(s.usb_voltage_uv,0)/1e6).toFixed(2) + ' V × ' + (num(s.usb_current_ua,0)/1e6).toFixed(2) + ' A';
